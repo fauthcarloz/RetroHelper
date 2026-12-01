@@ -12,7 +12,7 @@
     "build": "tsc -p tsconfig.electron.json && vite build",
     "start": "npm run build && electron .",
     "smoke": "npm run build && electron . --smoke-test",
-    "pack:win": "npm run build && electron-builder --win --dir -c.win.signAndEditExecutable=false"
+    "pack:win": "npm run build && electron-builder --win"
   },
   "dependencies": {
     "@retroachievements/api": "^2.10.0",
@@ -47,9 +47,13 @@
     ],
     "win": {
       "target": [
+        "portable",
         "dir"
       ],
       "signAndEditExecutable": false
+    },
+    "portable": {
+      "artifactName": "RetroHelper-Portable.exe"
     }
   }
 }
