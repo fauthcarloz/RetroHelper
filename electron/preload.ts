@@ -1,0 +1,64 @@
+import { contextBridge, ipcRenderer } from 'electron';
+import type {
+  ConnectAccountPayload,
+  ConnectAccountResult,
+  DemoScenarioKey,
+  IslandEventPayload,
+  RetroHelperBridge,
+  RetroHelperSnapshot,
+} from '../src/shared/types';
+
+const bridge: RetroHelperBridge = {
+  getSnapshot: () => ipcRenderer.invoke('rh:get-snapshot') as Promise<RetroHelperSnapshot>,
+  connectAccount: (payload: ConnectAccountPayload) =>
+    ipcRenderer.invoke('rh:connect-account', payload) as Promise<ConnectAccountResult>,
+  disconnectAccount: () =>
+    ipcRenderer.invoke('rh:disconnect-account') as Promise<RetroHelperSnapshot>,
+  syncNow: () => ipcRenderer.invoke('rh:sync-now') as Promise<RetroHelperSnapshot>,
+  markNewsRead: () => ipcRenderer.invoke('rh:mark-news-read') as Promise<RetroHelperSnapshot>,
+  updateOpacity: (opacity: number) =>
+    ipcRenderer.invoke('rh:update-opacity', opacity) as Promise<RetroHelperSnapshot>,
+  setDemoScenario: (scenario: DemoScenarioKey) =>
+    ipcRenderer.invoke('rh:set-demo-scenario', scenario) as Promise<RetroHelperSnapshot>,
+  triggerDemoEvent: (kind: 'unlock' | 'missable', points: number) =>
+    ipcRenderer.invoke('rh:trigger-demo-event', kind, points) as Promise<void>,
+  setOverlayInteractive: (interactive: boolean) => {
+    ipcRenderer.send('rh:set-overlay-interactive', Boolean(interactive));
+  },
+  onSnapshot: (callback: (snapshot: RetroHelperSnapshot) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, snapshot: RetroHelperSnapshot) => {
+      callback(snapshot);
+    };
+    ipcRenderer.on('rh:snapshot', listener);
+    return () => {
+      ipcRenderer.removeListener('rh:snapshot', listener);
+    };
+  },
+  onIslandEvent: (callback: (payload: IslandEventPayload) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, payload: IslandEventPayload) => {
+      callback(payload);
+    };
+    ipcRenderer.on('rh:island-event', listener);
+    return () => {
+      ipcRenderer.removeListener('rh:island-event', listener);
+    };
+  },
+  onCollapseRequest: (callback: () => void) => {
+    const listener = () => callback();
+    ipcRenderer.on('rh:collapse', listener);
+    return () => {
+      ipcRenderer.removeListener('rh:collapse', listener);
+    };
+  },
+  onExpandRequest: (callback: (openSettings?: boolean) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, openSettings?: boolean) => {
+      callback(openSettings);
+    };
+    ipcRenderer.on('rh:expand', listener);
+    return () => {
+      ipcRenderer.removeListener('rh:expand', listener);
+    };
+  },
+};
+
+contextBridge.exposeInMainWorld('retroHelper', bridge);

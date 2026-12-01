@@ -2,8 +2,23 @@
 
 Companion desktop para **RetroAchievements** no Windows. Roda em segundo plano na bandeja do sistema e aparece como uma **Dynamic Island** translúcida no canto superior da tela — acompanhando seu jogo atual, avisando sobre conquistas perdíveis, trazendo novidades do site e te lembrando dos jogos que ficaram para trás.
 
-> [!NOTE]
-> Projeto em fase de **planejamento e design**. A identidade visual e as regras de comportamento estão sendo definidas antes do início do código.
+> [!TIP]
+> **Fase 1 implementada!** Você já pode rodar o RetroHelper localmente ou gerar o executável `.exe` para Windows.
+
+## Como executar
+
+```powershell
+# Instalar dependências
+npm install
+
+# Rodar em modo desenvolvimento (Vite + Electron na bandeja)
+npm run dev
+
+# Gerar versão executável (.exe) em release/win-unpacked/RetroHelper.exe
+npm run pack:win
+```
+
+Ao abrir pela primeira vez, o app inicia em **Modo Demonstração** (você também pode testar os troféus **Bronze, Prata, Ouro, Diamante** e o **Alerta de Perdível** clicando com o botão direito no ícone `RH` na bandeja do Windows). Para conectar sua conta real, clique na Dynamic Island → **Config** e cole seu usuário + `Web API Key`.
 
 ## Por que existe
 
