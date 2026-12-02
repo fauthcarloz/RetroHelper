@@ -1,5 +1,7 @@
 export type TrophyTier = 'bronze' | 'silver' | 'gold' | 'diamond';
 
+export type DockEdge = 'top' | 'bottom';
+
 export interface AchievementItem {
   id: number;
   title: string;
@@ -30,12 +32,26 @@ export interface ActiveGameState {
   nextAchievements: AchievementItem[];
 }
 
+export interface LastPlayedGameSummary {
+  gameId: number;
+  title: string;
+  consoleName: string;
+  coverUrl: string;
+  earnedHardcore: number;
+  totalAchievements: number;
+  masteryPct: number;
+  lastPlayedLabel: string;
+}
+
 export interface NewsItem {
   id: string;
   title: string;
   tag: string;
   tagTone: 'accent' | 'amber';
   summary: string;
+  iconUrl: string;
+  consoleName?: string;
+  url?: string;
   unread: boolean;
 }
 
@@ -44,9 +60,11 @@ export interface IdleSuggestionItem {
   gameId: number;
   title: string;
   consoleName: string;
+  iconUrl: string;
   rightLabel: string;
   rightTone: 'accent' | 'muted';
   detail: string;
+  url?: string;
 }
 
 export interface IslandEventPayload {
@@ -67,16 +85,28 @@ export interface AccountStatus {
   syncError: string | null;
 }
 
+export interface IslandPlacement {
+  dockEdge: DockEdge;
+  anchorXRatio: number;
+  localLeftCollapsedIdle: number;
+  localLeftCollapsedPlaying: number;
+  localLeftExpanded: number;
+}
+
 export interface AppSettings {
   opacity: number;
+  dockEdge: DockEdge;
+  anchorXRatio: number;
 }
 
 export interface RetroHelperSnapshot {
   account: AccountStatus;
   settings: AppSettings;
+  placement: IslandPlacement;
   isPlaying: boolean;
   unreadCount: number;
   activeGame: ActiveGameState | null;
+  lastGame: LastPlayedGameSummary | null;
   news: NewsItem[];
   suggestions: IdleSuggestionItem[];
 }
@@ -104,7 +134,12 @@ export interface RetroHelperBridge {
   setDemoScenario: (scenario: DemoScenarioKey) => Promise<RetroHelperSnapshot>;
   triggerDemoEvent: (kind: 'unlock' | 'missable', points: number) => Promise<void>;
   setOverlayInteractive: (interactive: boolean) => void;
+  focusOverlay: () => void;
+  startWindowDrag: (pointerOffsetFromIslandCenterX: number, currentIslandWidth: number) => void;
+  endWindowDrag: () => void;
+  openExternalUrl: (url: string) => void;
   onSnapshot: (callback: (snapshot: RetroHelperSnapshot) => void) => () => void;
+  onPlacementChange: (callback: (placement: IslandPlacement) => void) => () => void;
   onIslandEvent: (callback: (event: IslandEventPayload) => void) => () => void;
   onCollapseRequest: (callback: () => void) => () => void;
   onExpandRequest: (callback: (openSettings?: boolean) => void) => () => void;

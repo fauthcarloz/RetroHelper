@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "RetroHelper — Companion desktop transparente em Dynamic Island para RetroAchievements",
+  "author": "RetroHelper",
   "main": "dist-electron/electron/main.js",
   "scripts": {
     "dev:vite": "vite",
@@ -37,6 +38,7 @@
   "build": {
     "appId": "com.retrohelper.desktop",
     "productName": "RetroHelper",
+    "compression": "store",
     "directories": {
       "output": "release"
     },
@@ -46,11 +48,12 @@
       "package.json"
     ],
     "win": {
+      "icon": "build/icon.ico",
       "target": [
         "portable",
         "dir"
       ],
-      "signAndEditExecutable": false
+      "signExecutable": false
     },
     "portable": {
       "artifactName": "RetroHelper-Portable.exe"

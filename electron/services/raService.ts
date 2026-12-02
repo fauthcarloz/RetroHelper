@@ -1,8 +1,10 @@
 import {
   buildAuthorization,
   getAchievementOfTheWeek,
+  getActiveClaims,
   getClaims,
   getGameInfoAndUserProgress,
+  getRecentGameAwards,
   getUserSummary,
   getUserWantToPlayList,
   type AuthObject,
@@ -22,22 +24,47 @@ import type {
   ConnectAccountPayload,
   ConnectAccountResult,
   DemoScenarioKey,
+  DockEdge,
   IdleSuggestionItem,
   IslandEventPayload,
+  IslandPlacement,
+  LastPlayedGameSummary,
   NewsItem,
   RetroHelperSnapshot,
 } from '../../src/shared/types';
 
 const RA_MEDIA_BASE = 'https://media.retroachievements.org';
 const SETTING_OPACITY = 'ui_opacity';
+const SETTING_DOCK_EDGE = 'ui_dock_edge';
+const SETTING_ANCHOR_X = 'ui_anchor_x_ratio';
 
-const DEMO_SOTN_COVER = `data:image/svg+xml;utf8,${encodeURIComponent(
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
-    <rect width="120" height="120" fill="#252030"/>
-    <circle cx="82" cy="34" r="16" fill="#eceee9" opacity="0.9"/>
-    <path d="M10 120 L10 68 L24 50 L32 68 L44 38 L56 62 L68 34 L78 64 L92 56 L110 76 L110 120 Z" fill="#141817"/>
-  </svg>`
-)}`;
+function makeRetroCoverSvg(bg1: string, bg2: string, accent: string, label: string): string {
+  const safe = label.slice(0, 4).toUpperCase();
+  return `data:image/svg+xml;utf8,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+      <defs>
+        <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="${bg1}"/>
+          <stop offset="100%" stop-color="${bg2}"/>
+        </linearGradient>
+      </defs>
+      <rect width="96" height="96" rx="16" fill="url(#g)"/>
+      <rect x="7" y="7" width="82" height="82" rx="11" fill="none" stroke="${accent}" stroke-opacity="0.35" stroke-width="2"/>
+      <circle cx="48" cy="38" r="15" fill="${accent}" fill-opacity="0.18"/>
+      <path d="M38 38h20M48 28v20" stroke="${accent}" stroke-width="3.5" stroke-linecap="round"/>
+      <text x="48" y="74" text-anchor="middle" fill="#f3f7f5" font-family="ui-monospace,Consolas,monospace" font-weight="700" font-size="15">${safe}</text>
+    </svg>`
+  )}`;
+}
+
+const DEMO_SOTN_COVER = makeRetroCoverSvg('#261d3a', '#131722', '#52e09d', 'PS1');
+const DEMO_SNES_COVER = makeRetroCoverSvg('#232946', '#141824', '#7dd3fc', 'SNES');
+const DEMO_PS2_COVER = makeRetroCoverSvg('#182848', '#0f172a', '#60a5fa', 'PS2');
+const DEMO_GCN_COVER = makeRetroCoverSvg('#2e1f47', '#161324', '#a78bfa', 'GCN');
+const DEMO_GBA_COVER = makeRetroCoverSvg('#1e3a34', '#111d1b', '#52e09d', 'GBA');
+const DEMO_DC_COVER = makeRetroCoverSvg('#3b2318', '#1b1412', '#fb923c', 'DC');
+const DEMO_NDS_COVER = makeRetroCoverSvg('#27303f', '#131820', '#cbd5e1', 'NDS');
+const DEMO_AOTW_COVER = makeRetroCoverSvg('#3a2a14', '#1b1610', '#eec34e', 'AOTW');
 
 const DEMO_BADGE_PHOTO = `data:image/svg+xml;utf8,${encodeURIComponent(
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
@@ -56,15 +83,17 @@ export class RetroHelperCoordinator {
   private readonly db: LocalDatabase;
   private readonly onSnapshotChange: (snapshot: RetroHelperSnapshot) => void;
   private readonly onEventEmit: (event: IslandEventPayload) => void;
+  private readonly computePlacement: (dockEdge: DockEdge, anchorXRatio: number) => IslandPlacement;
 
   private emulatorInfo: ActiveEmulatorInfo | null = null;
-  private demoScenario: DemoScenarioKey = 'playing_long';
+  // Default to clean out-of-game mode so desktop startup never shows fake active game
+  private demoScenario: DemoScenarioKey = 'idle_clean';
   private forceDemoMode = false;
 
   private lastSyncAt: number | null = null;
   private syncError: string | null = null;
-  private liveIsPlaying = false;
   private liveActiveGame: ActiveGameState | null = null;
+  private liveLastGame: LastPlayedGameSummary | null = null;
   private liveNews: NewsItem[] = [];
   private liveSuggestions: IdleSuggestionItem[] = [];
 
@@ -77,14 +106,16 @@ export class RetroHelperCoordinator {
     db: LocalDatabase;
     onSnapshotChange: (snapshot: RetroHelperSnapshot) => void;
     onEventEmit: (event: IslandEventPayload) => void;
+    computePlacement: (dockEdge: DockEdge, anchorXRatio: number) => IslandPlacement;
   }) {
     this.db = options.db;
     this.onSnapshotChange = options.onSnapshotChange;
     this.onEventEmit = options.onEventEmit;
+    this.computePlacement = options.computePlacement;
   }
 
   public start(): void {
-    this.scheduleNextPoll(1500);
+    this.scheduleNextPoll(800);
   }
 
   public stop(): void {
@@ -101,9 +132,7 @@ export class RetroHelperCoordinator {
 
     if (!isOpen) {
       this.alertedSessionGameIds.clear();
-    }
-
-    if (this.liveActiveGame && info) {
+    } else if (this.liveActiveGame && info) {
       this.liveActiveGame = {
         ...this.liveActiveGame,
         emulatorName: info.displayName,
@@ -112,7 +141,7 @@ export class RetroHelperCoordinator {
     }
 
     if (wasOpen !== isOpen) {
-      this.scheduleNextPoll(800);
+      this.scheduleNextPoll(400);
     }
 
     this.broadcastSnapshot();
@@ -120,14 +149,37 @@ export class RetroHelperCoordinator {
 
   public getOpacity(): number {
     const raw = this.db.getSetting(SETTING_OPACITY);
-    const parsed = raw ? Number(raw) : 0.84;
-    if (!Number.isFinite(parsed)) return 0.84;
+    const parsed = raw ? Number(raw) : 0.86;
+    if (!Number.isFinite(parsed)) return 0.86;
     return Math.min(0.96, Math.max(0.45, parsed));
   }
 
   public setOpacity(opacity: number): RetroHelperSnapshot {
-    const clamped = Math.min(0.96, Math.max(0.45, Number(opacity) || 0.84));
+    const clamped = Math.min(0.96, Math.max(0.45, Number(opacity) || 0.86));
     this.db.setSetting(SETTING_OPACITY, clamped.toFixed(2));
+    const snap = this.getSnapshot();
+    this.onSnapshotChange(snap);
+    return snap;
+  }
+
+  public getDockEdge(): DockEdge {
+    const raw = this.db.getSetting(SETTING_DOCK_EDGE);
+    return raw === 'bottom' ? 'bottom' : 'top';
+  }
+
+  public getAnchorXRatio(): number {
+    const raw = this.db.getSetting(SETTING_ANCHOR_X);
+    if (raw === null) return 1;
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed)) return 1;
+    return Math.min(1, Math.max(0, parsed));
+  }
+
+  public savePlacementSettings(dockEdge: DockEdge, anchorXRatio: number): RetroHelperSnapshot {
+    const safeEdge: DockEdge = dockEdge === 'bottom' ? 'bottom' : 'top';
+    const safeRatio = Math.min(1, Math.max(0, Number(anchorXRatio) || 0));
+    this.db.setSetting(SETTING_DOCK_EDGE, safeEdge);
+    this.db.setSetting(SETTING_ANCHOR_X, safeRatio.toFixed(4));
     const snap = this.getSnapshot();
     this.onSnapshotChange(snap);
     return snap;
@@ -145,10 +197,9 @@ export class RetroHelperCoordinator {
         webApiKey: check.webApiKey,
       });
 
-      // Verify credentials with a lightweight summary call before saving
       await getUserSummary(auth, {
         username: check.username,
-        recentGamesCount: 3,
+        recentGamesCount: 5,
         recentAchievementsCount: 5,
       });
 
@@ -172,8 +223,9 @@ export class RetroHelperCoordinator {
   public disconnectAccount(): RetroHelperSnapshot {
     clearCredentials(this.db);
     this.forceDemoMode = false;
+    this.demoScenario = 'idle_clean';
     this.liveActiveGame = null;
-    this.liveIsPlaying = false;
+    this.liveLastGame = null;
     this.lastSyncAt = null;
     this.syncError = null;
     const snap = this.getSnapshot();
@@ -212,6 +264,7 @@ export class RetroHelperCoordinator {
 
   public resumeLiveModeIfConnected(): RetroHelperSnapshot {
     this.forceDemoMode = false;
+    this.demoScenario = 'idle_clean';
     void this.syncLiveAccount();
     const snap = this.getSnapshot();
     this.onSnapshotChange(snap);
@@ -269,11 +322,22 @@ export class RetroHelperCoordinator {
   public getSnapshot(): RetroHelperSnapshot {
     const creds = loadCredentials(this.db);
     const opacity = this.getOpacity();
+    const dockEdge = this.getDockEdge();
+    const anchorXRatio = this.getAnchorXRatio();
+    const placement = this.computePlacement(dockEdge, anchorXRatio);
 
     if (!creds || this.forceDemoMode) {
-      return this.buildDemoSnapshot(Boolean(creds), creds?.username ?? null, opacity);
+      return this.buildDemoSnapshot(
+        Boolean(creds),
+        creds?.username ?? null,
+        opacity,
+        dockEdge,
+        anchorXRatio,
+        placement
+      );
     }
 
+    const isPlayingNow = Boolean(this.emulatorInfo) && Boolean(this.liveActiveGame);
     const unreadCount = this.liveNews.filter((n) => n.unread).length;
 
     return {
@@ -284,11 +348,13 @@ export class RetroHelperCoordinator {
         lastSyncAt: this.lastSyncAt,
         syncError: this.syncError,
       },
-      settings: { opacity },
-      isPlaying: this.liveIsPlaying,
+      settings: { opacity, dockEdge, anchorXRatio },
+      placement,
+      isPlaying: isPlayingNow,
       unreadCount,
-      activeGame: this.liveIsPlaying ? this.liveActiveGame : null,
-      news: this.liveNews,
+      activeGame: isPlayingNow ? this.liveActiveGame : null,
+      lastGame: this.liveLastGame,
+      news: this.liveNews.length > 0 ? this.liveNews : this.getDefaultCuratedNews(false),
       suggestions: this.liveSuggestions,
     };
   }
@@ -300,8 +366,8 @@ export class RetroHelperCoordinator {
     this.pollTimer = setTimeout(async () => {
       await this.syncLiveAccount();
       const creds = loadCredentials(this.db);
-      const isFast = Boolean(this.emulatorInfo) || this.liveIsPlaying;
-      const nextDelay = !creds || this.forceDemoMode ? 30_000 : isFast ? 25_000 : 180_000;
+      const isFast = Boolean(this.emulatorInfo);
+      const nextDelay = !creds || this.forceDemoMode ? 45_000 : isFast ? 22_000 : 180_000;
       this.scheduleNextPoll(nextDelay);
     }, delayMs);
   }
@@ -320,19 +386,17 @@ export class RetroHelperCoordinator {
 
       const summary = await getUserSummary(auth, {
         username: creds.username,
-        recentGamesCount: 5,
+        recentGamesCount: 6,
         recentAchievementsCount: 8,
       });
 
-      const recentActivityActive = this.isRecentTimestamp(
-        summary.lastActivity?.lastupdate,
-        8 * 60 * 1000
-      );
-      const isPlayingNow = Boolean(this.emulatorInfo) || recentActivityActive;
-      this.liveIsPlaying = isPlayingNow;
+      // Strictly require an active local emulator process to treat the session as In-Game
+      const isPlayingNow = Boolean(this.emulatorInfo);
+
+      this.liveLastGame = this.extractLastPlayedGame(summary);
 
       const targetGameId = summary.lastGameId || summary.recentlyPlayed?.[0]?.gameId;
-      if (targetGameId) {
+      if (targetGameId && isPlayingNow) {
         const gameProgress = await getGameInfoAndUserProgress(auth, {
           gameId: targetGameId,
           username: creds.username,
@@ -343,6 +407,8 @@ export class RetroHelperCoordinator {
           summary.richPresenceMsg,
           isPlayingNow
         );
+      } else if (!isPlayingNow) {
+        this.liveActiveGame = null;
       }
 
       // Refresh community news & Want to Play list every 15 minutes
@@ -362,6 +428,41 @@ export class RetroHelperCoordinator {
     } finally {
       this.syncInFlight = false;
     }
+  }
+
+  private extractLastPlayedGame(
+    summary: Awaited<ReturnType<typeof getUserSummary>>
+  ): LastPlayedGameSummary | null {
+    const recent = summary.recentlyPlayed?.[0];
+    const gameId = Number(recent?.gameId || summary.lastGameId || 0);
+    if (!gameId) return null;
+
+    const award = summary.awarded?.[String(gameId) as `${number}`];
+    const earnedHardcore = Number(award?.numAchievedHardcore) || 0;
+    const totalAchievements = Number(award?.numPossibleAchievements) || 0;
+    const masteryPct =
+      totalAchievements > 0 ? Math.round((earnedHardcore / totalAchievements) * 100) : 0;
+
+    const rawIcon = recent?.imageIcon || summary.lastGame?.imageIcon;
+    const coverUrl = rawIcon ? `${RA_MEDIA_BASE}${rawIcon}` : DEMO_SNES_COVER;
+    const daysIdle = this.daysSince(recent?.lastPlayed);
+    const lastPlayedLabel =
+      daysIdle === 0
+        ? 'Jogado hoje'
+        : daysIdle === 1
+          ? 'Jogado ontem'
+          : `Última sessão há ${daysIdle} dias`;
+
+    return {
+      gameId,
+      title: recent?.title || summary.lastGame?.title || 'Jogo recente',
+      consoleName: recent?.consoleName || summary.lastGame?.consoleName || 'RA',
+      coverUrl,
+      earnedHardcore,
+      totalAchievements,
+      masteryPct,
+      lastPlayedLabel,
+    };
   }
 
   private processGameProgress(
@@ -454,7 +555,6 @@ export class RetroHelperCoordinator {
         return 0;
       });
 
-    // Preventive Missable Alert once per active game session
     if (
       isPlayingNow &&
       missablesRemaining > 0 &&
@@ -489,7 +589,7 @@ export class RetroHelperCoordinator {
         ? `${RA_MEDIA_BASE}${gameProgress.imageIcon}`
         : DEMO_SOTN_COVER,
       richPresence: richPresenceMsg || 'Sessão ativa no RetroAchievements',
-      emulatorName: this.emulatorInfo?.displayName ?? 'Via API RA',
+      emulatorName: this.emulatorInfo?.displayName ?? 'Emulador ativo',
       sessionMinutes: this.emulatorInfo?.sessionMinutes ?? 1,
       earnedHardcore,
       totalAchievements,
@@ -498,7 +598,7 @@ export class RetroHelperCoordinator {
       pointsTotal,
       pointsPct,
       missablesRemaining,
-      nextAchievements: unearnedSorted.slice(0, 6),
+      nextAchievements: unearnedSorted.slice(0, 8),
     };
   }
 
@@ -514,12 +614,18 @@ export class RetroHelperCoordinator {
       const aotw = await getAchievementOfTheWeek(auth);
       if (aotw?.achievement?.id && aotw?.game?.title) {
         const newsId = `aotw-${aotw.achievement.id}-${aotw.startAt ?? ''}`;
+        const badgeIcon = aotw.achievement.badgeName
+          ? `${RA_MEDIA_BASE}/Badge/${aotw.achievement.badgeName}.png`
+          : aotw.achievement.badgeUrl || DEMO_AOTW_COVER;
         newsItems.push({
           id: newsId,
-          title: `AoTW: ${aotw.game.title} (${aotw.console?.title ?? 'RA'})`,
-          tag: 'Evento ativo',
+          title: `AoTW: ${aotw.game.title}`,
+          consoleName: aotw.console?.title ?? 'RA',
+          tag: 'Evento semanal',
           tagTone: 'amber',
-          summary: `${aotw.achievement.title} — ${aotw.achievement.description} (${aotw.achievement.points} pts).`,
+          iconUrl: badgeIcon,
+          url: `https://retroachievements.org/game/${aotw.game.id}`,
+          summary: `Desafio "${aotw.achievement.title}" (${aotw.achievement.points} pts) — ${aotw.achievement.description} · ${aotw.unlocksCount ?? 0} jogadores já desbloquearam.`,
           unread: !this.db.isNewsRead(newsId),
         });
       }
@@ -527,20 +633,26 @@ export class RetroHelperCoordinator {
       // Optional feed endpoint
     }
 
-    // 2. Recently completed official sets / revisions
+    // 2. Newly launched official sets & revisions (up to 8)
     try {
       const completedClaims = await getClaims(auth, { claimKind: 'completed' });
-      for (const claim of completedClaims.slice(0, 3)) {
+      for (const claim of completedClaims.slice(0, 8)) {
         const isRevision = Number(claim.setType) === 1;
-        const newsId = `claim-${claim.id}-${claim.updated}`;
+        const newsId = `claim-done-${claim.id}-${claim.updated}`;
+        const iconUrl = claim.gameIcon
+          ? `${RA_MEDIA_BASE}${claim.gameIcon}`
+          : DEMO_SNES_COVER;
         newsItems.push({
           id: newsId,
-          title: `${claim.gameTitle} (${claim.consoleName})`,
-          tag: isRevision ? 'Revisão' : 'Novo set',
+          title: claim.gameTitle,
+          consoleName: claim.consoleName,
+          tag: isRevision ? 'Set revisado' : 'Novo set',
           tagTone: isRevision ? 'amber' : 'accent',
+          iconUrl,
+          url: `https://retroachievements.org/game/${claim.gameId}`,
           summary: isRevision
-            ? `Set revisado recentemente por ${claim.user} para ${claim.consoleName}.`
-            : `Novo set oficial publicado por ${claim.user} para ${claim.consoleName}.`,
+            ? `Revisão oficial publicada por ${claim.user} para ${claim.consoleName}. Confira as novas conquistas no RA.`
+            : `Novo set oficial publicado por ${claim.user} para ${claim.consoleName}, já disponível no modo Hardcore.`,
           unread: !this.db.isNewsRead(newsId),
         });
       }
@@ -548,24 +660,75 @@ export class RetroHelperCoordinator {
       // Optional feed endpoint
     }
 
-    this.liveNews = newsItems.slice(0, 4);
+    // 3. Sets currently in active development (up to 4)
+    try {
+      const activeClaims = await getActiveClaims(auth);
+      for (const claim of activeClaims.slice(0, 4)) {
+        const newsId = `claim-wip-${claim.id}`;
+        const iconUrl = claim.gameIcon
+          ? `${RA_MEDIA_BASE}${claim.gameIcon}`
+          : DEMO_PS2_COVER;
+        const isRev = Number(claim.setType) === 1;
+        newsItems.push({
+          id: newsId,
+          title: claim.gameTitle,
+          consoleName: claim.consoleName,
+          tag: isRev ? 'Revisão futura' : 'Em desenvolvimento',
+          tagTone: 'amber',
+          iconUrl,
+          url: `https://retroachievements.org/game/${claim.gameId}`,
+          summary: `${claim.user} está trabalhando ${isRev ? 'na revisão do set' : 'em um novo set de conquistas'} para ${claim.consoleName}.`,
+          unread: false,
+        });
+      }
+    } catch {
+      // Optional feed endpoint
+    }
 
-    // 3. Suggestions: Unfinished recent games + Want to Play backlog
+    // 4. Recent Community Masteries (up to 3)
+    try {
+      const recentAwards = await getRecentGameAwards(auth, {
+        count: 4,
+        desiredAwardKinds: ['mastered'],
+      });
+      for (const award of (recentAwards.results ?? []).slice(0, 2)) {
+        const newsId = `award-${award.gameId}-${award.user}-${award.awardDate}`;
+        newsItems.push({
+          id: newsId,
+          title: award.gameTitle,
+          consoleName: award.consoleName,
+          tag: 'Mastery RA',
+          tagTone: 'accent',
+          iconUrl: makeRetroCoverSvg('#1e332a', '#121a18', '#52e09d', award.consoleName),
+          url: `https://retroachievements.org/game/${award.gameId}`,
+          summary: `${award.user} acabou de conquistar 100% de Mastery Hardcore em ${award.gameTitle} (${award.consoleName}).`,
+          unread: false,
+        });
+      }
+    } catch {
+      // Optional feed endpoint
+    }
+
+    this.liveNews = newsItems.slice(0, 14);
+
+    // 5. Suggestions: Unfinished recent games + Want to Play backlog
     const wantSuggestions: IdleSuggestionItem[] = [];
     try {
       const wantList = await getUserWantToPlayList(auth, {
         username,
-        count: 6,
+        count: 8,
       });
       for (const item of wantList.results ?? []) {
-        if (wantSuggestions.length >= 2) break;
+        if (wantSuggestions.length >= 4) break;
         wantSuggestions.push({
           id: `wtp-${item.id}`,
           gameId: Number(item.id),
           title: item.title,
           consoleName: item.consoleName,
+          iconUrl: item.imageIcon ? `${RA_MEDIA_BASE}${item.imageIcon}` : DEMO_GBA_COVER,
           rightLabel: `${item.achievementsPublished} conquistas`,
           rightTone: 'muted',
+          url: `https://retroachievements.org/game/${item.id}`,
           detail: `Na sua lista Quero Jogar (${item.pointsTotal} pts disponíveis no modo Hardcore).`,
         });
       }
@@ -601,12 +764,14 @@ export class RetroHelperCoordinator {
         gameId: Number(recent.gameId),
         title: recent.title,
         consoleName: recent.consoleName,
+        iconUrl: recent.imageIcon ? `${RA_MEDIA_BASE}${recent.imageIcon}` : DEMO_SNES_COVER,
         rightLabel: `${pct}% masterizado`,
         rightTone: 'accent',
+        url: `https://retroachievements.org/game/${recent.gameId}`,
         detail: `${earned} de ${total} conquistas concluídas (faltam ${remaining} p/ Mastery). ${idleLabel}`,
       });
 
-      if (resumeItems.length >= 2) break;
+      if (resumeItems.length >= 4) break;
     }
 
     const existingIds = new Set(resumeItems.map((i) => i.gameId));
@@ -614,25 +779,123 @@ export class RetroHelperCoordinator {
       (i) => i.id.startsWith('wtp-') && !existingIds.has(i.gameId)
     );
 
-    return [...resumeItems, ...filteredExtras].slice(0, 4);
+    return [...resumeItems, ...filteredExtras].slice(0, 6);
+  }
+
+  private getDefaultCuratedNews(hasNotif: boolean): NewsItem[] {
+    return [
+      {
+        id: 'curated-news-1',
+        title: 'Achievement of the Week — Desafio Semanal',
+        consoleName: 'SNES',
+        tag: 'Evento semanal',
+        tagTone: 'amber',
+        iconUrl: DEMO_AOTW_COVER,
+        url: 'https://retroachievements.org',
+        summary: 'Complete a conquista semanal em destaque no modo Hardcore para somar pontos no ranking anual do RetroAchievements.',
+        unread: hasNotif,
+      },
+      {
+        id: 'curated-news-2',
+        title: 'Shadow Hearts: Covenant',
+        consoleName: 'PS2',
+        tag: 'Novo set',
+        tagTone: 'accent',
+        iconUrl: DEMO_PS2_COVER,
+        url: 'https://retroachievements.org/system/21-playstation-2/games',
+        summary: 'Set oficial disponível com 68 conquistas (640 pts) cobrindo chefes opcionais, Judgment Ring perfeito e Solomon Key.',
+        unread: hasNotif,
+      },
+      {
+        id: 'curated-news-3',
+        title: 'Suporte GameCube & Wii via Dolphin',
+        consoleName: 'GCN',
+        tag: 'Ecossistema RA',
+        tagTone: 'accent',
+        iconUrl: DEMO_GCN_COVER,
+        url: 'https://retroachievements.org/download.php',
+        summary: 'Centenas de sets de GameCube já contam com Rich Presence e Leaderboards nativos diretamente nas builds recentes do Dolphin.',
+        unread: false,
+      },
+      {
+        id: 'curated-news-4',
+        title: 'Metroid: Zero Mission',
+        consoleName: 'GBA',
+        tag: 'Set revisado',
+        tagTone: 'amber',
+        iconUrl: DEMO_GBA_COVER,
+        url: 'https://retroachievements.org/game/669',
+        summary: 'Revisão do set adicionou desafios de Low% Speedrun em Hardcore e reorganizou alertas de conquistas perdíveis.',
+        unread: false,
+      },
+      {
+        id: 'curated-news-5',
+        title: 'Skies of Arcadia',
+        consoleName: 'Dreamcast',
+        tag: 'Novo set',
+        tagTone: 'accent',
+        iconUrl: DEMO_DC_COVER,
+        url: 'https://retroachievements.org/system/40-dreamcast/games',
+        summary: 'Set completo para Dreamcast via Flycast com conquistas para todas as descobertas do mapa, tripulação e batalhas navais.',
+        unread: false,
+      },
+      {
+        id: 'curated-news-6',
+        title: 'Castlevania: Order of Ecclesia',
+        consoleName: 'Nintendo DS',
+        tag: 'Destaque HC',
+        tagTone: 'accent',
+        iconUrl: DEMO_NDS_COVER,
+        url: 'https://retroachievements.org/system/18-nintendo-ds/games',
+        summary: 'Medalhas de Boss Rush, Hard Mode Lv. 1 Cap e todos os glifos de Shanoa compatíveis com melonDS e RetroArch.',
+        unread: false,
+      },
+      {
+        id: 'curated-news-7',
+        title: 'Chrono Trigger — Subsets & Eventos',
+        consoleName: 'SNES',
+        tag: 'Comunidade',
+        tagTone: 'amber',
+        iconUrl: DEMO_SNES_COVER,
+        url: 'https://retroachievements.org/game/319',
+        summary: 'Novos subsets de desafios temáticos e placares de tempo para os 13 finais clássicos do RPG no Super Nintendo.',
+        unread: false,
+      },
+      {
+        id: 'curated-news-8',
+        title: 'Challenge League & Eventos Mensais RA',
+        consoleName: 'RA',
+        tag: 'Evento ativo',
+        tagTone: 'amber',
+        iconUrl: DEMO_SOTN_COVER,
+        url: 'https://retroachievements.org',
+        summary: 'Participe dos eventos mensais da comunidade como RA Roulette, Bounty Hunters e maratonas de consoles clássicos.',
+        unread: false,
+      },
+    ];
   }
 
   private buildDemoSnapshot(
     hasSavedCreds: boolean,
     savedUsername: string | null,
-    opacity: number
+    opacity: number,
+    dockEdge: DockEdge,
+    anchorXRatio: number,
+    placement: IslandPlacement
   ): RetroHelperSnapshot {
+    // Only show demo in-game state when explicitly triggered via Demo Scenario menu
     const isPlaying =
-      this.demoScenario === 'playing_long' || this.demoScenario === 'playing_short';
+      this.forceDemoMode &&
+      (this.demoScenario === 'playing_long' || this.demoScenario === 'playing_short');
     const isShort = this.demoScenario === 'playing_short';
-    const hasNotif = this.demoScenario === 'idle_notif';
+    const hasNotif = this.forceDemoMode && this.demoScenario === 'idle_notif';
 
     const activeGame: ActiveGameState = isShort
       ? {
           gameId: 319,
           title: 'Chrono Trigger',
           consoleName: 'SNES',
-          coverUrl: DEMO_SOTN_COVER,
+          coverUrl: DEMO_SNES_COVER,
           richPresence: 'Black Omen · Crono Lv. 54',
           emulatorName: this.emulatorInfo?.displayName ?? 'RetroArch',
           sessionMinutes: this.emulatorInfo?.sessionMinutes ?? 75,
@@ -722,45 +985,34 @@ export class RetroHelperCoordinator {
           ],
         };
 
-    const news: NewsItem[] = [
-      {
-        id: 'demo-news-1',
-        title: 'Shadow Hearts: Covenant (PS2)',
-        tag: 'Novo set',
-        tagTone: 'accent',
-        summary: 'Set oficial lançado hoje com 68 conquistas (640 pts) para PlayStation 2.',
-        unread: hasNotif,
-      },
-      {
-        id: 'demo-news-2',
-        title: 'Achievement of the Week',
-        tag: 'Evento ativo',
-        tagTone: 'amber',
-        summary: 'Desafio semanal em Super Mario World (SNES) disponível até domingo.',
-        unread: hasNotif,
-      },
-    ];
+    const news = this.getDefaultCuratedNews(hasNotif);
 
-    const suggestions: IdleSuggestionItem[] = [
-      {
-        id: 'demo-sug-1',
-        gameId: 319,
-        title: 'Chrono Trigger',
-        consoleName: 'SNES',
-        rightLabel: '89% masterizado',
-        rightTone: 'accent',
-        detail: '40 de 45 conquistas concluídas (faltam só 5 p/ Mastery). Parado há 11 dias.',
-      },
-      {
-        id: 'demo-sug-2',
-        gameId: 11267,
-        title: 'Parasite Eve',
-        consoleName: 'PS1',
-        rightLabel: '54% fecham · ~9h',
-        rightTone: 'muted',
-        detail: 'No seu Quero Jogar (0% iniciado). Set curto com alta taxa de Mastery (54%).',
-      },
-    ];
+    const suggestions: IdleSuggestionItem[] = this.forceDemoMode
+      ? [
+          {
+            id: 'demo-sug-1',
+            gameId: 319,
+            title: 'Chrono Trigger',
+            consoleName: 'SNES',
+            iconUrl: DEMO_SNES_COVER,
+            rightLabel: '89% masterizado',
+            rightTone: 'accent',
+            url: 'https://retroachievements.org/game/319',
+            detail: '40 de 45 conquistas concluídas (faltam só 5 p/ Mastery). Parado há 11 dias.',
+          },
+          {
+            id: 'demo-sug-2',
+            gameId: 11267,
+            title: 'Parasite Eve',
+            consoleName: 'PS1',
+            iconUrl: DEMO_SOTN_COVER,
+            rightLabel: '54% fecham · ~9h',
+            rightTone: 'muted',
+            url: 'https://retroachievements.org/game/11267',
+            detail: 'No seu Quero Jogar. Set curto com alta taxa de Mastery (54%).',
+          },
+        ]
+      : [];
 
     return {
       account: {
@@ -770,10 +1022,12 @@ export class RetroHelperCoordinator {
         lastSyncAt: null,
         syncError: null,
       },
-      settings: { opacity },
+      settings: { opacity, dockEdge, anchorXRatio },
+      placement,
       isPlaying,
       unreadCount: !isPlaying && hasNotif ? 2 : 0,
       activeGame: isPlaying ? activeGame : null,
+      lastGame: null,
       news,
       suggestions,
     };
@@ -781,14 +1035,6 @@ export class RetroHelperCoordinator {
 
   private broadcastSnapshot(): void {
     this.onSnapshotChange(this.getSnapshot());
-  }
-
-  private isRecentTimestamp(ts: string | undefined, maxAgeMs: number): boolean {
-    if (!ts) return false;
-    const normalized = ts.includes('T') ? ts : `${ts.replace(' ', 'T')}Z`;
-    const parsed = Date.parse(normalized);
-    if (Number.isNaN(parsed)) return false;
-    return Math.abs(Date.now() - parsed) <= maxAgeMs;
   }
 
   private daysSince(ts: string | undefined): number {
@@ -801,7 +1047,6 @@ export class RetroHelperCoordinator {
 
   private sanitizeApiError(err: unknown): string {
     const raw = err instanceof Error ? err.message : 'Falha na comunicação com o RetroAchievements.';
-    // Redact any query string parameters like y=<webApiKey>
     const redacted = raw.replace(/([?&]y=)[^&\s]+/gi, '$1[REDACTED]');
     if (/401|403|unauthorized|invalid api key/i.test(redacted)) {
       return 'Usuário ou Web API Key recusados pelo RetroAchievements. Confira seus dados em Settings no site.';

@@ -4,6 +4,7 @@ import type {
   ConnectAccountResult,
   DemoScenarioKey,
   IslandEventPayload,
+  IslandPlacement,
   RetroHelperBridge,
   RetroHelperSnapshot,
 } from '../src/shared/types';
@@ -25,6 +26,22 @@ const bridge: RetroHelperBridge = {
   setOverlayInteractive: (interactive: boolean) => {
     ipcRenderer.send('rh:set-overlay-interactive', Boolean(interactive));
   },
+  focusOverlay: () => {
+    ipcRenderer.send('rh:focus-overlay');
+  },
+  startWindowDrag: (pointerOffsetFromIslandCenterX: number, currentIslandWidth: number) => {
+    ipcRenderer.send(
+      'rh:drag-start',
+      Number(pointerOffsetFromIslandCenterX) || 0,
+      Number(currentIslandWidth) || 42
+    );
+  },
+  endWindowDrag: () => {
+    ipcRenderer.send('rh:drag-end');
+  },
+  openExternalUrl: (url: string) => {
+    ipcRenderer.send('rh:open-external', String(url));
+  },
   onSnapshot: (callback: (snapshot: RetroHelperSnapshot) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, snapshot: RetroHelperSnapshot) => {
       callback(snapshot);
@@ -32,6 +49,15 @@ const bridge: RetroHelperBridge = {
     ipcRenderer.on('rh:snapshot', listener);
     return () => {
       ipcRenderer.removeListener('rh:snapshot', listener);
+    };
+  },
+  onPlacementChange: (callback: (placement: IslandPlacement) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, placement: IslandPlacement) => {
+      callback(placement);
+    };
+    ipcRenderer.on('rh:placement', listener);
+    return () => {
+      ipcRenderer.removeListener('rh:placement', listener);
     };
   },
   onIslandEvent: (callback: (payload: IslandEventPayload) => void) => {

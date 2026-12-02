@@ -22,8 +22,25 @@ const KNOWN_EMULATORS: readonly EmulatorRule[] = [
   { match: 'citra', displayName: 'Citra (3DS)' },
   { match: 'ralibretro', displayName: 'RALibretro' },
   { match: 'emuhawk', displayName: 'BizHawk' },
+  { match: 'bizhawk', displayName: 'BizHawk' },
   { match: 'snes9x', displayName: 'Snes9x' },
+  { match: 'rasnes9x', displayName: 'RASnes9x' },
   { match: 'mgba', displayName: 'mGBA' },
+  { match: 'mesen', displayName: 'Mesen' },
+  { match: 'melonds', displayName: 'melonDS' },
+  { match: 'project64', displayName: 'Project64' },
+  { match: 'rap64', displayName: 'RAP64' },
+  { match: 'ranes', displayName: 'RANes' },
+  { match: 'ravba', displayName: 'RAVisualBoyAdvance' },
+  { match: 'rameka', displayName: 'RAMeka' },
+  { match: 'raquasi88', displayName: 'RAQuasi88' },
+  { match: 'winarcadia', displayName: 'WinArcadia' },
+  { match: 'applewin', displayName: 'AppleWin' },
+  { match: 'mednafen', displayName: 'Mednafen' },
+  { match: 'ares', displayName: 'Ares' },
+  { match: 'blastem', displayName: 'BlastEm' },
+  { match: 'fceux', displayName: 'FCEUX' },
+  { match: 'desmume', displayName: 'DeSmuME' },
 ];
 
 export class EmulatorWatcher {
@@ -72,9 +89,9 @@ export class EmulatorWatcher {
     };
   }
 
-  public start(onChange: (info: ActiveEmulatorInfo | null) => void, intervalMs = 5000): void {
+  public start(onChange: (info: ActiveEmulatorInfo | null) => void, intervalMs = 4000): void {
     this.stop();
-    let previousKey = '';
+    let previousKey = '__init__';
 
     const tick = async () => {
       try {
