@@ -20,6 +20,11 @@ const bridge: RetroHelperBridge = {
   markNewsRead: () => ipcRenderer.invoke('rh:mark-news-read') as Promise<RetroHelperSnapshot>,
   updateOpacity: (opacity: number) =>
     ipcRenderer.invoke('rh:update-opacity', opacity) as Promise<RetroHelperSnapshot>,
+  getOpenAtLogin: () => ipcRenderer.invoke('rh:get-open-at-login') as Promise<boolean>,
+  setOpenAtLogin: (enabled: boolean) =>
+    ipcRenderer.invoke('rh:set-open-at-login', Boolean(enabled)) as Promise<boolean>,
+  getGameSynopsis: (title: string, consoleName?: string) =>
+    ipcRenderer.invoke('rh:get-game-synopsis', title, consoleName) as Promise<string | null>,
   launchExeGenerator: () =>
     ipcRenderer.invoke('rh:launch-exe-generator') as Promise<ExeGeneratorResult>,
   setDemoScenario: (scenario: DemoScenarioKey) =>

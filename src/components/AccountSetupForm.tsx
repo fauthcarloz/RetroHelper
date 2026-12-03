@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useState, type FormEvent } from 'react';
 import type { AccountStatus } from '../shared/types';
 
 interface AccountSetupFormProps {
@@ -24,11 +24,15 @@ export function AccountSetupForm({
   const usernameId = useId();
   const apiKeyId = useId();
   const opacityId = useId();
+  const openAtLoginId = useId();
   const statusMsgId = useId();
 
   const [username, setUsername] = useState(account.username ?? '');
   const [webApiKey, setWebApiKey] = useState('');
   const [showKey, setShowKey] = useState(false);
+
+  const [openAtLogin, setOpenAtLogin] = useState(false);
+  const [updatingLoginSetting, setUpdatingLoginSetting] = useState(false);
 
   const [usernameTouched, setUsernameTouched] = useState(false);
   const [keyTouched, setKeyTouched] = useState(false);
@@ -38,6 +42,29 @@ export function AccountSetupForm({
   const [submitting, setSubmitting] = useState(false);
   const [generatorMessage, setGeneratorMessage] = useState<string | null>(null);
   const [launchingGenerator, setLaunchingGenerator] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void window.retroHelper?.getOpenAtLogin().then((enabled) => {
+      if (active) setOpenAtLogin(Boolean(enabled));
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleToggleOpenAtLogin = async () => {
+    if (updatingLoginSetting || !window.retroHelper) return;
+    const nextValue = !openAtLogin;
+    setUpdatingLoginSetting(true);
+    setOpenAtLogin(nextValue);
+    try {
+      const confirmed = await window.retroHelper.setOpenAtLogin(nextValue);
+      setOpenAtLogin(Boolean(confirmed));
+    } finally {
+      setUpdatingLoginSetting(false);
+    }
+  };
 
   const handleLaunchGenerator = async () => {
     if (launchingGenerator) return;
@@ -103,30 +130,66 @@ export function AccountSetupForm({
 
   return (
     <div className="p-3.5 space-y-3.5 text-xs">
-      {/* Transparency Control (as requested: inside Settings) */}
+      {/* Preferências gerais: Opacidade + Iniciar com o Windows */}
       <div
-        className="p-2.5 rounded-lg border space-y-2"
+        className="p-2.5 rounded-lg border space-y-2.5"
         style={{ background: 'var(--row)', borderColor: 'var(--line)' }}
       >
-        <div className="flex items-center justify-between">
-          <label htmlFor={opacityId} className="font-medium">
-            Opacidade da Dynamic Island
-          </label>
-          <span className="mono text-[11px]" style={{ color: 'var(--accent)' }}>
-            {pctDisplay}%
-          </span>
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <label htmlFor={opacityId} className="font-medium">
+              Opacidade da Dynamic Island
+            </label>
+            <span className="mono text-[11px]" style={{ color: 'var(--accent)' }}>
+              {pctDisplay}%
+            </span>
+          </div>
+          <input
+            id={opacityId}
+            name="islandOpacity"
+            type="range"
+            min={45}
+            max={96}
+            value={pctDisplay}
+            onChange={(e) => void onOpacityChange(Number(e.target.value) / 100)}
+            className="w-full cursor-pointer"
+            style={{ accentColor: 'var(--accent)' }}
+          />
         </div>
-        <input
-          id={opacityId}
-          name="islandOpacity"
-          type="range"
-          min={45}
-          max={96}
-          value={pctDisplay}
-          onChange={(e) => void onOpacityChange(Number(e.target.value) / 100)}
-          className="w-full cursor-pointer"
-          style={{ accentColor: 'var(--accent)' }}
-        />
+
+        <div
+          className="pt-2.5 border-t flex items-center justify-between gap-3"
+          style={{ borderColor: 'var(--line)' }}
+        >
+          <div className="min-w-0">
+            <label htmlFor={openAtLoginId} className="font-medium block cursor-pointer">
+              Iniciar com o Windows
+            </label>
+            <p className="text-[11px] leading-snug mt-0.5" style={{ color: 'var(--ink-2)' }}>
+              Abre automaticamente ao ligar o computador.
+            </p>
+          </div>
+          <button
+            id={openAtLoginId}
+            type="button"
+            role="switch"
+            aria-checked={openAtLogin}
+            disabled={updatingLoginSetting}
+            onClick={() => void handleToggleOpenAtLogin()}
+            className="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer disabled:opacity-60"
+            style={{
+              background: openAtLogin ? 'var(--accent)' : 'rgba(255, 255, 255, 0.16)',
+            }}
+          >
+            <span
+              className="inline-block h-3.5 w-3.5 rounded-full transition-transform"
+              style={{
+                background: openAtLogin ? '#101816' : 'var(--ink)',
+                transform: openAtLogin ? 'translateX(18px)' : 'translateX(3px)',
+              }}
+            />
+          </button>
+        </div>
       </div>
 
       {/* RetroAchievements Account Form */}

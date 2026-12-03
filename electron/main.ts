@@ -43,6 +43,8 @@ let db: LocalDatabase | null = null;
 let emulatorWatcher: EmulatorWatcher | null = null;
 let coordinator: RetroHelperCoordinator | null = null;
 
+const synopsisCache = new Map<string, string | null>();
+
 let dragTimer: NodeJS.Timeout | null = null;
 let activeDragState: {
   pointerOffsetX: number;
@@ -52,6 +54,103 @@ let activeDragState: {
 
 function clamp(min: number, max: number, value: number): number {
   return Math.min(max, Math.max(min, value));
+}
+
+function getLoginExecutablePath(): string {
+  return process.env.PORTABLE_EXECUTABLE_FILE || process.execPath;
+}
+
+function getOpenAtLoginEnabled(): boolean {
+  if (!app.isPackaged) {
+    return db?.getSetting('ui_open_at_login') === '1';
+  }
+  try {
+    return app.getLoginItemSettings({ path: getLoginExecutablePath() }).openAtLogin;
+  } catch {
+    return false;
+  }
+}
+
+function setOpenAtLoginEnabled(enabled: boolean): boolean {
+  db?.setSetting('ui_open_at_login', enabled ? '1' : '0');
+  if (!app.isPackaged) {
+    return enabled;
+  }
+  try {
+    app.setLoginItemSettings({
+      openAtLogin: enabled,
+      path: getLoginExecutablePath(),
+    });
+    return app.getLoginItemSettings({ path: getLoginExecutablePath() }).openAtLogin;
+  } catch {
+    return false;
+  }
+}
+
+async function fetchWikiExtract(lang: 'pt' | 'en', queryTitle: string): Promise<string | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4500);
+  try {
+    const url = `https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(
+      queryTitle
+    )}`;
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: {
+        'User-Agent': 'RetroHelper/1.0 (desktop companion)',
+        Accept: 'application/json',
+      },
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { extract?: string; type?: string };
+    if (data?.type === 'disambiguation' || !data?.extract) return null;
+    const clean = String(data.extract).trim().replace(/\s+/g, ' ');
+    if (clean.length < 25) return null;
+    return clean.length > 260 ? `${clean.slice(0, 257).trimEnd()}...` : clean;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function getGameSynopsisFromWiki(title: string, consoleName?: string): Promise<string | null> {
+  const cleanTitle = String(title || '')
+    .replace(/^~[^~]+~\s*/g, '')
+    .replace(/\s*\[[^\]]+\]\s*/g, ' ')
+    .replace(/\s*\([^)]*\)\s*/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleanTitle) return null;
+
+  const cacheKey = `${(consoleName || '').toLowerCase()}::${cleanTitle.toLowerCase()}`;
+  if (synopsisCache.has(cacheKey)) {
+    return synopsisCache.get(cacheKey) ?? null;
+  }
+
+  const candidates = Array.from(
+    new Set(
+      [
+        cleanTitle,
+        `${cleanTitle} (video game)`,
+        `${cleanTitle} (jogo eletrônico)`,
+        consoleName ? `${cleanTitle} (${consoleName})` : null,
+      ].filter((v): v is string => Boolean(v))
+    )
+  );
+
+  for (const lang of ['pt', 'en'] as const) {
+    for (const candidate of candidates) {
+      const extract = await fetchWikiExtract(lang, candidate);
+      if (extract) {
+        synopsisCache.set(cacheKey, extract);
+        return extract;
+      }
+    }
+  }
+
+  synopsisCache.set(cacheKey, null);
+  return null;
 }
 
 function computeOverlayLayout(
@@ -207,7 +306,7 @@ function setupContentSecurityPolicy(): void {
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
     const csp = devServerUrl
       ? "default-src 'self' 'unsafe-inline' http://localhost:5173 ws://localhost:5173; img-src 'self' data: https://media.retroachievements.org https://static.retroachievements.org https://retroachievements.org;"
-      : "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data: https://media.retroachievements.org https://static.retroachievements.org https://retroachievements.org; connect-src 'self';";
+      : "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data: https://media.retroachievements.org https://static.retroachievements.org https://retroachievements.org; connect-src 'self' https://pt.wikipedia.org https://en.wikipedia.org;";
 
     callback({
       responseHeaders: {
@@ -497,6 +596,18 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle('rh:update-opacity', (_event, opacity: number) => {
     return coordinator!.setOpacity(opacity);
+  });
+
+  ipcMain.handle('rh:get-open-at-login', () => {
+    return getOpenAtLoginEnabled();
+  });
+
+  ipcMain.handle('rh:set-open-at-login', (_event, enabled: boolean) => {
+    return setOpenAtLoginEnabled(Boolean(enabled));
+  });
+
+  ipcMain.handle('rh:get-game-synopsis', async (_event, title: string, consoleName?: string) => {
+    return getGameSynopsisFromWiki(String(title ?? ''), consoleName ? String(consoleName) : undefined);
   });
 
   ipcMain.handle('rh:launch-exe-generator', () => {

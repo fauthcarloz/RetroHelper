@@ -26,21 +26,21 @@ body,
 
 /* Dynamic Island Shell */
 .dynamic-island {
-  --island-alpha: 0.86;
+  --island-alpha: 0.9;
   --accent: #52e09d;
   --accent-soft: rgba(82, 224, 157, 0.15);
   --amber: #e59a46;
   --amber-soft: rgba(229, 154, 70, 0.15);
   --ink: #f3f7f5;
-  --ink-2: rgba(226, 236, 231, 0.78);
-  --ink-3: rgba(200, 214, 207, 0.5);
+  --ink-2: rgba(226, 236, 231, 0.8);
+  --ink-3: rgba(200, 214, 207, 0.52);
   --line: rgba(255, 255, 255, 0.12);
   --row: rgba(255, 255, 255, 0.055);
   --row-hover: rgba(255, 255, 255, 0.1);
 
   /* Accessible Scrollbar Tokens (>= 3:1 contrast against dark glass track) */
   --scrollbar-thumb: rgba(214, 230, 222, 0.42);
-  --scrollbar-track: rgba(15, 20, 19, 0.28);
+  --scrollbar-track: rgba(15, 20, 19, 0.32);
 
   /* Trophy Tiers */
   --tier-bronze: #d4884a;
@@ -48,11 +48,11 @@ body,
   --tier-gold: #eec34e;
   --tier-diamond: #7dd3fc;
 
-  background-color: rgba(24, 30, 32, calc(var(--island-alpha) * 0.9));
+  background-color: rgba(18, 23, 25, calc(var(--island-alpha) * 0.94));
   background-image: linear-gradient(
     160deg var(--in-oklab),
-    rgba(42, 52, 56, calc(var(--island-alpha) * 0.84)) 0%,
-    rgba(20, 25, 28, calc(var(--island-alpha) * 0.92)) 100%
+    rgba(34, 42, 46, calc(var(--island-alpha) * 0.9)) 0%,
+    rgba(15, 19, 22, calc(var(--island-alpha) * 0.96)) 100%
   );
   backdrop-filter: blur(22px) saturate(145%);
   -webkit-backdrop-filter: blur(22px) saturate(145%);
@@ -144,7 +144,7 @@ body,
 }
 
 .dynamic-island.is-vertical-event.event-missable {
-  background: rgba(44, 38, 33, min(0.94, calc(var(--island-alpha) + 0.04)));
+  background: rgba(44, 38, 33, min(0.95, calc(var(--island-alpha) + 0.04)));
   border-color: rgba(229, 154, 70, 0.48);
 }
 
@@ -268,6 +268,29 @@ body,
   .island-scroll-area::-webkit-scrollbar-track {
     background: var(--scrollbar-track);
   }
+}
+
+/* Section Divisions & Clean Actions */
+.rh-section + .rh-section {
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+
+.rh-link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--accent);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.rh-link-btn:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  opacity: 0.92;
 }
 
 /* Bug-free 2D Spin-Swap (RH <-> Trophy / Missable Icon) */

@@ -10,6 +10,7 @@ export interface AchievementItem {
   tier: TrophyTier;
   badgeUrl: string;
   isMissable: boolean;
+  matchesArea?: boolean;
   unlockedHardcore: boolean;
   rarityPct: number | null;
 }
@@ -29,6 +30,7 @@ export interface ActiveGameState {
   pointsTotal: number;
   pointsPct: number;
   missablesRemaining: number;
+  areaMissablesCount?: number;
   nextAchievements: AchievementItem[];
 }
 
@@ -41,6 +43,65 @@ export interface LastPlayedGameSummary {
   totalAchievements: number;
   masteryPct: number;
   lastPlayedLabel: string;
+}
+
+export interface ProfileAwardItem {
+  id: string;
+  title: string;
+  awardType: string;
+  iconUrl: string;
+  consoleName?: string;
+  awardedAtLabel?: string;
+  url?: string;
+}
+
+export interface UserProfileSummary {
+  username: string;
+  avatarUrl: string;
+  totalPoints: number;
+  totalSoftcorePoints: number;
+  rank: number | null;
+  totalRanked: number | null;
+  motto: string | null;
+  awardsCount: number;
+  awards: ProfileAwardItem[];
+}
+
+export interface RecentAchievementItem {
+  id: number;
+  title: string;
+  gameId: number;
+  gameTitle: string;
+  consoleName: string;
+  points: number;
+  tier: TrophyTier;
+  badgeUrl: string;
+  unlockedAtLabel: string;
+  isHardcore: boolean;
+  url?: string;
+}
+
+export interface IncompleteGameItem {
+  gameId: number;
+  title: string;
+  consoleName: string;
+  iconUrl: string;
+  earnedHardcore: number;
+  totalAchievements: number;
+  masteryPct: number;
+  remainingCount: number;
+  lastPlayedLabel: string;
+  url?: string;
+}
+
+export interface FavoriteGameItem {
+  gameId: number;
+  title: string;
+  consoleName: string;
+  iconUrl: string;
+  totalAchievements: number;
+  pointsTotal: number;
+  url?: string;
 }
 
 export interface NewsItem {
@@ -107,6 +168,10 @@ export interface RetroHelperSnapshot {
   unreadCount: number;
   activeGame: ActiveGameState | null;
   lastGame: LastPlayedGameSummary | null;
+  profile: UserProfileSummary | null;
+  recentAchievements: RecentAchievementItem[];
+  incompleteGames: IncompleteGameItem[];
+  favorites: FavoriteGameItem[];
   news: NewsItem[];
   suggestions: IdleSuggestionItem[];
 }
@@ -136,6 +201,9 @@ export interface RetroHelperBridge {
   syncNow: () => Promise<RetroHelperSnapshot>;
   markNewsRead: () => Promise<RetroHelperSnapshot>;
   updateOpacity: (opacity: number) => Promise<RetroHelperSnapshot>;
+  getOpenAtLogin: () => Promise<boolean>;
+  setOpenAtLogin: (enabled: boolean) => Promise<boolean>;
+  getGameSynopsis: (title: string, consoleName?: string) => Promise<string | null>;
   launchExeGenerator: () => Promise<ExeGeneratorResult>;
   setDemoScenario: (scenario: DemoScenarioKey) => Promise<RetroHelperSnapshot>;
   triggerDemoEvent: (kind: 'unlock' | 'missable', points: number) => Promise<void>;

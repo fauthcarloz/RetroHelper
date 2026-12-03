@@ -5,6 +5,8 @@ import {
   getClaims,
   getGameInfoAndUserProgress,
   getRecentGameAwards,
+  getUserAwards,
+  getUserCompletionProgress,
   getUserSummary,
   getUserWantToPlayList,
   type AuthObject,
@@ -25,12 +27,17 @@ import type {
   ConnectAccountResult,
   DemoScenarioKey,
   DockEdge,
+  FavoriteGameItem,
   IdleSuggestionItem,
+  IncompleteGameItem,
   IslandEventPayload,
   IslandPlacement,
   LastPlayedGameSummary,
   NewsItem,
+  ProfileAwardItem,
+  RecentAchievementItem,
   RetroHelperSnapshot,
+  UserProfileSummary,
 } from '../../src/shared/types';
 
 const RA_MEDIA_BASE = 'https://media.retroachievements.org';
@@ -94,12 +101,18 @@ export class RetroHelperCoordinator {
   private syncError: string | null = null;
   private liveActiveGame: ActiveGameState | null = null;
   private liveLastGame: LastPlayedGameSummary | null = null;
+  private liveProfile: UserProfileSummary | null = null;
+  private liveAwards: ProfileAwardItem[] = [];
+  private liveAwardsCount = 0;
+  private liveRecentAchievements: RecentAchievementItem[] = [];
+  private liveIncompleteGames: IncompleteGameItem[] = [];
+  private liveFavorites: FavoriteGameItem[] = [];
   private liveNews: NewsItem[] = [];
   private liveSuggestions: IdleSuggestionItem[] = [];
 
   private pollTimer: NodeJS.Timeout | null = null;
   private lastFeedFetchAt = 0;
-  private alertedSessionGameIds = new Set<number>();
+  private alertedAreaKeys = new Set<string>();
   private syncInFlight = false;
 
   constructor(options: {
@@ -131,7 +144,7 @@ export class RetroHelperCoordinator {
     this.emulatorInfo = info;
 
     if (!isOpen) {
-      this.alertedSessionGameIds.clear();
+      this.alertedAreaKeys.clear();
     } else if (this.liveActiveGame && info) {
       this.liveActiveGame = {
         ...this.liveActiveGame,
@@ -226,6 +239,12 @@ export class RetroHelperCoordinator {
     this.demoScenario = 'idle_clean';
     this.liveActiveGame = null;
     this.liveLastGame = null;
+    this.liveProfile = null;
+    this.liveAwards = [];
+    this.liveAwardsCount = 0;
+    this.liveRecentAchievements = [];
+    this.liveIncompleteGames = [];
+    this.liveFavorites = [];
     this.lastSyncAt = null;
     this.syncError = null;
     const snap = this.getSnapshot();
@@ -354,6 +373,10 @@ export class RetroHelperCoordinator {
       unreadCount,
       activeGame: isPlayingNow ? this.liveActiveGame : null,
       lastGame: this.liveLastGame,
+      profile: this.liveProfile,
+      recentAchievements: this.liveRecentAchievements,
+      incompleteGames: this.liveIncompleteGames,
+      favorites: this.liveFavorites,
       news: this.liveNews.length > 0 ? this.liveNews : this.getDefaultCuratedNews(false),
       suggestions: this.liveSuggestions,
     };
@@ -386,7 +409,7 @@ export class RetroHelperCoordinator {
 
       const summary = await getUserSummary(auth, {
         username: creds.username,
-        recentGamesCount: 6,
+        recentGamesCount: 10,
         recentAchievementsCount: 8,
       });
 
@@ -394,6 +417,9 @@ export class RetroHelperCoordinator {
       const isPlayingNow = Boolean(this.emulatorInfo);
 
       this.liveLastGame = this.extractLastPlayedGame(summary);
+      this.liveProfile = this.extractUserProfile(creds.username, summary);
+      this.liveRecentAchievements = this.extractRecentAchievements(summary);
+      if (this.liveIncompleteGames.length === 0) { this.liveIncompleteGames = this.extractIncompleteGames(summary); }
 
       const targetGameId = summary.lastGameId || summary.recentlyPlayed?.[0]?.gameId;
       if (targetGameId && isPlayingNow) {
@@ -411,7 +437,7 @@ export class RetroHelperCoordinator {
         this.liveActiveGame = null;
       }
 
-      // Refresh community news & Want to Play list every 15 minutes
+      // Refresh community news, awards & Want to Play list every 15 minutes
       if (Date.now() - this.lastFeedFetchAt > 15 * 60 * 1000 || this.liveNews.length === 0) {
         await this.refreshNewsAndSuggestions(auth, creds.username, summary);
         this.lastFeedFetchAt = Date.now();
@@ -428,6 +454,134 @@ export class RetroHelperCoordinator {
     } finally {
       this.syncInFlight = false;
     }
+  }
+
+  private extractUserProfile(
+    username: string,
+    summary: Awaited<ReturnType<typeof getUserSummary>>
+  ): UserProfileSummary {
+    const rawPic = summary.userPic;
+    const avatarUrl = rawPic
+      ? rawPic.startsWith('http')
+        ? rawPic
+        : `${RA_MEDIA_BASE}${rawPic}`
+      : `${RA_MEDIA_BASE}/UserPic/${encodeURIComponent(username)}.png`;
+
+    return {
+      username,
+      avatarUrl,
+      totalPoints: Number(summary.totalPoints) || 0,
+      totalSoftcorePoints: Number(summary.totalSoftcorePoints) || 0,
+      rank: summary.rank ? Number(summary.rank) : null,
+      totalRanked: summary.totalRanked ? Number(summary.totalRanked) : null,
+      motto: summary.motto ? String(summary.motto).trim() || null : null,
+      awardsCount: this.liveAwardsCount,
+      awards: this.liveAwards,
+    };
+  }
+
+  private extractRecentAchievements(
+    summary: Awaited<ReturnType<typeof getUserSummary>>
+  ): RecentAchievementItem[] {
+    const rawMap = summary.recentAchievements as unknown as
+  | Record<string, Record<string, Record<string, unknown>>>
+  | undefined;
+    if (!rawMap) return [];
+
+    const recentGameById = new Map<number, { title: string; consoleName: string }>();
+    for (const g of summary.recentlyPlayed ?? []) {
+      recentGameById.set(Number(g.gameId), {
+        title: g.title,
+        consoleName: g.consoleName,
+      });
+    }
+
+    const flattened: Array<RecentAchievementItem & { sortTs: number }> = [];
+
+    for (const [gameIdKey, achMap] of Object.entries(rawMap)) {
+      const gameId = Number(gameIdKey) || 0;
+      const gameMeta = recentGameById.get(gameId);
+      if (!achMap || typeof achMap !== 'object') continue;
+
+      for (const ach of Object.values(achMap)) {
+        if (!ach || typeof ach !== 'object') continue;
+        const id = Number(ach.id) || 0;
+        const points = Number(ach.points) || 0;
+        const tierInfo = getTrophyTierInfo(points);
+        const badgeName = String(ach.badgeName ?? '');
+        const dateAwarded = String(ach.dateAwarded ?? '');
+        const days = this.daysSince(dateAwarded);
+        const unlockedAtLabel =
+          days === 0 ? 'Hoje' : days === 1 ? 'Ontem' : `há ${days}d`;
+
+        const normalized = dateAwarded.includes('T')
+          ? dateAwarded
+          : `${dateAwarded.replace(' ', 'T')}Z`;
+        const sortTs = Date.parse(normalized) || 0;
+
+        flattened.push({
+          id,
+          title: String(ach.title ?? 'Conquista'),
+          gameId: Number(ach.gameId) || gameId,
+          gameTitle: String(ach.gameTitle ?? gameMeta?.title ?? 'Jogo'),
+          consoleName: gameMeta?.consoleName ?? 'RA',
+          points,
+          tier: tierInfo.tier,
+          badgeUrl: badgeName
+            ? `${RA_MEDIA_BASE}/Badge/${badgeName}.png`
+            : DEMO_BADGE_PHOTO,
+          unlockedAtLabel,
+          isHardcore: Number(ach.hardcoreAchieved ?? 1) === 1,
+          url: `https://retroachievements.org/achievement/${id}`,
+          sortTs,
+        });
+      }
+    }
+
+    return flattened
+      .sort((a, b) => b.sortTs - a.sortTs)
+      .slice(0, 6)
+      .map(({ sortTs: _sortTs, ...item }) => item);
+  }
+
+  private extractIncompleteGames(
+    summary: Awaited<ReturnType<typeof getUserSummary>>
+  ): IncompleteGameItem[] {
+    const list: IncompleteGameItem[] = [];
+
+    for (const recent of summary.recentlyPlayed ?? []) {
+      const award = summary.awarded?.[String(recent.gameId) as `${number}`];
+      if (!award || !award.numPossibleAchievements) continue;
+
+      const earnedHardcore = Number(award.numAchievedHardcore) || 0;
+      const totalAchievements = Number(award.numPossibleAchievements) || 0;
+      if (earnedHardcore >= totalAchievements || earnedHardcore === 0) continue;
+
+      const masteryPct = Math.round((earnedHardcore / totalAchievements) * 100);
+      const remainingCount = totalAchievements - earnedHardcore;
+      const daysIdle = this.daysSince(recent.lastPlayed);
+      const lastPlayedLabel =
+        daysIdle === 0
+          ? 'Jogado hoje'
+          : daysIdle === 1
+            ? 'Jogado ontem'
+            : `há ${daysIdle}d`;
+
+      list.push({
+        gameId: Number(recent.gameId),
+        title: recent.title,
+        consoleName: recent.consoleName,
+        iconUrl: recent.imageIcon ? `${RA_MEDIA_BASE}${recent.imageIcon}` : DEMO_SNES_COVER,
+        earnedHardcore,
+        totalAchievements,
+        masteryPct,
+        remainingCount,
+        lastPlayedLabel,
+        url: `https://retroachievements.org/game/${recent.gameId}`,
+      });
+    }
+
+    return list.slice(0, 6);
   }
 
   private extractLastPlayedGame(
@@ -465,6 +619,86 @@ export class RetroHelperCoordinator {
     };
   }
 
+  private matchAchievementToArea(
+    richPresence: string | undefined,
+    title: string,
+    description: string
+  ): string | null {
+    if (!richPresence) return null;
+
+    const normalize = (str: string) =>
+      str
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase();
+
+    const rpNorm = normalize(richPresence);
+    const targetNorm = `${normalize(title)} ${normalize(description)}`;
+
+    const stopWords = new Set([
+      'playing',
+      'jogando',
+      'stage',
+      'level',
+      'chapter',
+      'capitulo',
+      'world',
+      'mundo',
+      'zone',
+      'area',
+      'mode',
+      'modo',
+      'hardcore',
+      'casual',
+      'score',
+      'points',
+      'pontos',
+      'time',
+      'tempo',
+      'sessao',
+      'ativa',
+      'retroachievements',
+      'with',
+      'from',
+      'into',
+      'that',
+      'this',
+      'para',
+      'com',
+      'sem',
+      'por',
+      'dos',
+      'das',
+      'nos',
+      'nas',
+    ]);
+
+    // 1. Tenta casar segmentos inteiros do Rich Presence (ex: "olrox's quarters", "black omen")
+    const segments = rpNorm
+      .split(/[·|\-/:()[\],]+/)
+      .map((s) => s.trim())
+      .filter((s) => s.length >= 5 && !/^(lv|lvl|hp|mp|exp)\b/.test(s) && !/^\d+$/.test(s));
+
+    for (const seg of segments) {
+      if (!stopWords.has(seg) && targetNorm.includes(seg)) {
+        return seg;
+      }
+    }
+
+    // 2. Fallback por palavras-chave relevantes (>= 5 letras)
+    const words = rpNorm
+      .split(/[^a-z0-9]+/)
+      .filter((w) => w.length >= 5 && !stopWords.has(w) && !/^(lv|lvl|hp|mp)\d+$/.test(w));
+
+    for (const word of words) {
+      if (targetNorm.includes(word)) {
+        return word;
+      }
+    }
+
+    return null;
+  }
+
   private processGameProgress(
     gameProgress: Awaited<ReturnType<typeof getGameInfoAndUserProgress>>,
     richPresenceMsg: string | undefined,
@@ -484,10 +718,12 @@ export class RetroHelperCoordinator {
     let pointsTotal = 0;
     let pointsEarned = 0;
     let missablesRemaining = 0;
+    let areaMissablesCount = 0;
 
     const alreadySeeded = this.db.isGameSeeded(gameId);
     const seenIds = this.db.getSeenAchievements(gameId);
     const newlyUnlockedEvents: IslandEventPayload[] = [];
+    const matchedTokenByAchId = new Map<number, string>();
 
     const mappedAchievements: AchievementItem[] = rawAchievements
       .sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0))
@@ -498,6 +734,8 @@ export class RetroHelperCoordinator {
         const unlockedHardcore = Boolean(ach.dateEarnedHardcore);
         const isMissable = ach.type === 'missable';
         const badgeUrl = `${RA_MEDIA_BASE}/Badge/${ach.badgeName}.png`;
+
+        let matchesArea = false;
 
         pointsTotal += points;
         if (unlockedHardcore) {
@@ -520,6 +758,16 @@ export class RetroHelperCoordinator {
           }
         } else if (isMissable) {
           missablesRemaining += 1;
+          const areaToken = this.matchAchievementToArea(
+            richPresenceMsg,
+            ach.title,
+            ach.description
+          );
+          if (areaToken) {
+            matchesArea = true;
+            areaMissablesCount += 1;
+            matchedTokenByAchId.set(id, areaToken);
+          }
         }
 
         const rarityPct =
@@ -535,6 +783,7 @@ export class RetroHelperCoordinator {
           tier: tierInfo.tier,
           badgeUrl,
           isMissable,
+          matchesArea,
           unlockedHardcore,
           rarityPct,
         };
@@ -551,28 +800,36 @@ export class RetroHelperCoordinator {
     const unearnedSorted = mappedAchievements
       .filter((a) => !a.unlockedHardcore)
       .sort((a, b) => {
+        const aAreaMissable = a.isMissable && a.matchesArea ? 1 : 0;
+        const bAreaMissable = b.isMissable && b.matchesArea ? 1 : 0;
+        if (aAreaMissable !== bAreaMissable) return bAreaMissable - aAreaMissable;
         if (a.isMissable !== b.isMissable) return a.isMissable ? -1 : 1;
         return 0;
       });
 
-    if (
-      isPlayingNow &&
-      missablesRemaining > 0 &&
-      !this.alertedSessionGameIds.has(gameId) &&
-      newlyUnlockedEvents.length === 0
-    ) {
-      const firstMissable = unearnedSorted.find((a) => a.isMissable);
-      if (firstMissable) {
-        this.alertedSessionGameIds.add(gameId);
-        this.onEventEmit({
-          id: `missable-${gameId}-${firstMissable.id}-${Date.now()}`,
-          kind: 'missable',
-          title: firstMissable.title,
-          description: firstMissable.description,
-          points: firstMissable.points,
-          tier: firstMissable.tier,
-          badgeUrl: firstMissable.badgeUrl,
-        });
+    if (isPlayingNow && missablesRemaining > 0 && newlyUnlockedEvents.length === 0) {
+      const areaMissable = unearnedSorted.find((a) => a.isMissable && a.matchesArea);
+      const fallbackMissable = unearnedSorted.find((a) => a.isMissable);
+      const targetMissable = areaMissable ?? fallbackMissable;
+
+      if (targetMissable) {
+        const areaToken = matchedTokenByAchId.get(targetMissable.id);
+        const alertKey = areaToken ? `${gameId}:area:${areaToken}` : `${gameId}:session`;
+
+        if (!this.alertedAreaKeys.has(alertKey)) {
+          this.alertedAreaKeys.add(alertKey);
+          this.onEventEmit({
+            id: `missable-${gameId}-${targetMissable.id}-${Date.now()}`,
+            kind: 'missable',
+            title: targetMissable.title,
+            description: areaToken
+              ? `[Na área atual] ${targetMissable.description}`
+              : targetMissable.description,
+            points: targetMissable.points,
+            tier: targetMissable.tier,
+            badgeUrl: targetMissable.badgeUrl,
+          });
+        }
       }
     }
 
@@ -598,7 +855,8 @@ export class RetroHelperCoordinator {
       pointsTotal,
       pointsPct,
       missablesRemaining,
-      nextAchievements: unearnedSorted.slice(0, 8),
+      areaMissablesCount,
+      nextAchievements: unearnedSorted.slice(0, 12),
     };
   }
 
@@ -608,6 +866,129 @@ export class RetroHelperCoordinator {
     summary: Awaited<ReturnType<typeof getUserSummary>>
   ): Promise<void> {
     const newsItems: NewsItem[] = [];
+
+    // 0. Profile Site Awards / Badges (todas, sem duplicar Beaten + Mastery do mesmo jogo)
+    try {
+      const awardsRes = await getUserAwards(auth, { username });
+      const visible = awardsRes.visibleUserAwards ?? [];
+      const dedupedByGame = new Map<string, (typeof visible)[number]>();
+
+      for (const aw of visible) {
+        const isGameAward =
+          aw.awardType === 'Mastery/Completion' || aw.awardType === 'Game Beaten';
+        const key = isGameAward
+          ? `game-${aw.awardData}`
+          : `other-${aw.awardType}-${aw.awardData}-${aw.awardDataExtra}`;
+
+        const existing = dedupedByGame.get(key);
+        if (!existing) {
+          dedupedByGame.set(key, aw);
+        } else if (
+          aw.awardType === 'Mastery/Completion' &&
+          existing.awardType !== 'Mastery/Completion'
+        ) {
+          dedupedByGame.set(key, aw);
+        } else if (
+          aw.awardType === existing.awardType &&
+          Number(aw.awardDataExtra) > Number(existing.awardDataExtra)
+        ) {
+          dedupedByGame.set(key, aw);
+        }
+      }
+
+      const uniqueAwards = Array.from(dedupedByGame.values());
+      this.liveAwardsCount = uniqueAwards.length;
+      this.liveAwards = uniqueAwards.map((aw, idx) => {
+        const rawIcon = aw.imageIcon;
+        const iconUrl = rawIcon
+          ? rawIcon.startsWith('http')
+            ? rawIcon
+            : `${RA_MEDIA_BASE}${rawIcon}`
+          : DEMO_AOTW_COVER;
+        const gameId = Number(aw.awardData) || 0;
+        const days = this.daysSince(aw.awardedAt);
+        return {
+          id: `award-${aw.awardType}-${aw.awardData}-${idx}`,
+          title: aw.title || aw.awardType || 'Badge RA',
+          awardType: aw.awardType || 'Award',
+          iconUrl,
+          consoleName: aw.consoleName || undefined,
+          awardedAtLabel: days === 0 ? 'Hoje' : `há ${days}d`,
+          url: gameId > 0 ? `https://retroachievements.org/game/${gameId}` : undefined,
+        };
+      });
+
+      if (this.liveProfile) {
+        this.liveProfile = {
+          ...this.liveProfile,
+          awardsCount: this.liveAwardsCount,
+          awards: this.liveAwards,
+        };
+      }
+    } catch {
+      // Optional awards endpoint
+    }
+
+    // 0.5. Todos os jogos incompletos do perfil (paginado)
+    try {
+      const allIncomplete: IncompleteGameItem[] = [];
+      const pageSize = 500;
+      let offset = 0;
+      let total = Infinity;
+
+      while (offset < total) {
+        const prog = await getUserCompletionProgress(auth, {
+          username,
+          count: pageSize,
+          offset,
+        });
+        const results = prog.results ?? [];
+        if (typeof prog.total === 'number') {
+          total = prog.total;
+        }
+        if (results.length === 0) break;
+
+        for (const item of results) {
+          const earnedHardcore = Number(item.numAwardedHardcore) || 0;
+          const totalAchievements = Number(item.maxPossible) || 0;
+          if (totalAchievements <= 0 || earnedHardcore <= 0 || earnedHardcore >= totalAchievements) {
+            continue;
+          }
+
+          const masteryPct = Math.round((earnedHardcore / totalAchievements) * 100);
+          const remainingCount = totalAchievements - earnedHardcore;
+          const daysIdle = this.daysSince(item.mostRecentAwardedDate ?? undefined);
+          const lastPlayedLabel =
+            daysIdle === 0
+              ? 'Jogado hoje'
+              : daysIdle === 1
+                ? 'Jogado ontem'
+                : `há ${daysIdle}d`;
+
+          allIncomplete.push({
+            gameId: Number(item.gameId),
+            title: item.title,
+            consoleName: item.consoleName,
+            iconUrl: item.imageIcon ? `${RA_MEDIA_BASE}${item.imageIcon}` : DEMO_SNES_COVER,
+            earnedHardcore,
+            totalAchievements,
+            masteryPct,
+            remainingCount,
+            lastPlayedLabel,
+            url: `https://retroachievements.org/game/${item.gameId}`,
+          });
+        }
+
+        offset += results.length;
+        if (results.length < pageSize) break;
+      }
+
+      if (allIncomplete.length > 0) {
+        this.liveIncompleteGames = allIncomplete.sort((a, b) => b.masteryPct - a.masteryPct);
+      }
+    } catch {
+      // Fallback já preenchido por extractIncompleteGames(summary)
+    }
 
     // 1. Achievement of the Week
     try {
@@ -633,10 +1014,10 @@ export class RetroHelperCoordinator {
       // Optional feed endpoint
     }
 
-    // 2. Newly launched official sets & revisions (up to 8)
+    // 2. Newly launched official sets & revisions (até 16)
     try {
       const completedClaims = await getClaims(auth, { claimKind: 'completed' });
-      for (const claim of completedClaims.slice(0, 8)) {
+      for (const claim of completedClaims.slice(0, 16)) {
         const isRevision = Number(claim.setType) === 1;
         const newsId = `claim-done-${claim.id}-${claim.updated}`;
         const iconUrl = claim.gameIcon
@@ -660,10 +1041,10 @@ export class RetroHelperCoordinator {
       // Optional feed endpoint
     }
 
-    // 3. Sets currently in active development (up to 4)
+    // 3. Sets currently in active development (até 10)
     try {
       const activeClaims = await getActiveClaims(auth);
-      for (const claim of activeClaims.slice(0, 4)) {
+      for (const claim of activeClaims.slice(0, 10)) {
         const newsId = `claim-wip-${claim.id}`;
         const iconUrl = claim.gameIcon
           ? `${RA_MEDIA_BASE}${claim.gameIcon}`
@@ -685,13 +1066,13 @@ export class RetroHelperCoordinator {
       // Optional feed endpoint
     }
 
-    // 4. Recent Community Masteries (up to 3)
+    // 4. Recent Community Masteries (até 8)
     try {
       const recentAwards = await getRecentGameAwards(auth, {
-        count: 4,
+        count: 10,
         desiredAwardKinds: ['mastered'],
       });
-      for (const award of (recentAwards.results ?? []).slice(0, 2)) {
+      for (const award of (recentAwards.results ?? []).slice(0, 8)) {
         const newsId = `award-${award.gameId}-${award.user}-${award.awardDate}`;
         newsItems.push({
           id: newsId,
@@ -709,33 +1090,64 @@ export class RetroHelperCoordinator {
       // Optional feed endpoint
     }
 
-    this.liveNews = newsItems.slice(0, 14);
+    this.liveNews = newsItems.slice(0, 35);
 
-    // 5. Suggestions: Unfinished recent games + Want to Play backlog
+    // 5. Want to Play (Favoritos - puxa todos os jogos da lista com paginação) + Suggestions
     const wantSuggestions: IdleSuggestionItem[] = [];
+    const favoriteItems: FavoriteGameItem[] = [];
     try {
-      const wantList = await getUserWantToPlayList(auth, {
-        username,
-        count: 8,
-      });
-      for (const item of wantList.results ?? []) {
-        if (wantSuggestions.length >= 4) break;
-        wantSuggestions.push({
-          id: `wtp-${item.id}`,
-          gameId: Number(item.id),
-          title: item.title,
-          consoleName: item.consoleName,
-          iconUrl: item.imageIcon ? `${RA_MEDIA_BASE}${item.imageIcon}` : DEMO_GBA_COVER,
-          rightLabel: `${item.achievementsPublished} conquistas`,
-          rightTone: 'muted',
-          url: `https://retroachievements.org/game/${item.id}`,
-          detail: `Na sua lista Quero Jogar (${item.pointsTotal} pts disponíveis no modo Hardcore).`,
+      const pageSize = 500;
+      let offset = 0;
+      let total = Infinity;
+
+      while (offset < total) {
+        const wantList = await getUserWantToPlayList(auth, {
+          username,
+          count: pageSize,
+          offset,
         });
+
+        const pageResults = wantList.results ?? [];
+        if (typeof wantList.total === 'number') {
+          total = wantList.total;
+        }
+        if (pageResults.length === 0) break;
+
+        for (const item of pageResults) {
+          const iconUrl = item.imageIcon ? `${RA_MEDIA_BASE}${item.imageIcon}` : DEMO_GBA_COVER;
+          favoriteItems.push({
+            gameId: Number(item.id),
+            title: item.title,
+            consoleName: item.consoleName,
+            iconUrl,
+            totalAchievements: Number(item.achievementsPublished) || 0,
+            pointsTotal: Number(item.pointsTotal) || 0,
+            url: `https://retroachievements.org/game/${item.id}`,
+          });
+
+          if (wantSuggestions.length < 4) {
+            wantSuggestions.push({
+              id: `wtp-${item.id}`,
+              gameId: Number(item.id),
+              title: item.title,
+              consoleName: item.consoleName,
+              iconUrl,
+              rightLabel: `${item.achievementsPublished} conquistas`,
+              rightTone: 'muted',
+              url: `https://retroachievements.org/game/${item.id}`,
+              detail: `Na sua lista Quero Jogar (${item.pointsTotal} pts disponíveis no modo Hardcore).`,
+            });
+          }
+        }
+
+        offset += pageResults.length;
+        if (pageResults.length < pageSize) break;
       }
     } catch {
       // Want to Play may be empty
     }
 
+    this.liveFavorites = favoriteItems;
     this.liveSuggestions = this.buildSuggestionsFromSummary(summary, wantSuggestions);
   }
 
@@ -1028,6 +1440,10 @@ export class RetroHelperCoordinator {
       unreadCount: !isPlaying && hasNotif ? 2 : 0,
       activeGame: isPlaying ? activeGame : null,
       lastGame: null,
+      profile: null,
+      recentAchievements: [],
+      incompleteGames: [],
+      favorites: [],
       news,
       suggestions,
     };
