@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -19,6 +20,7 @@ import type {
   ConnectAccountPayload,
   DemoScenarioKey,
   DockEdge,
+  ExeGeneratorResult,
   IslandPlacement,
 } from '../src/shared/types';
 
@@ -353,6 +355,15 @@ function createSystemTray(icoPath: string): void {
     },
     { type: 'separator' },
     {
+      label: 'Gerar / Atualizar .exe...',
+      click: () => {
+        const res = launchExeGeneratorFromApp();
+        if (!res.ok && res.error) {
+          dialog.showErrorBox('Gerador de .exe', res.error);
+        }
+      },
+    },
+    {
       label: 'Sair do RetroHelper',
       click: () => {
         app.quit();
@@ -369,6 +380,98 @@ function createSystemTray(icoPath: string): void {
       overlayWindow.webContents.send('rh:expand', false);
     }
   });
+}
+
+function isProjectSourceDir(candidate: string | undefined | null): candidate is string {
+  if (!candidate) return false;
+  try {
+    return (
+      fs.existsSync(path.join(candidate, 'package.json')) &&
+      fs.existsSync(path.join(candidate, 'electron')) &&
+      fs.existsSync(path.join(candidate, 'src'))
+    );
+  } catch {
+    return false;
+  }
+}
+
+function resolveProjectRootForGenerator(): string | null {
+  const candidates: Array<string | undefined | null> = [];
+
+  if (!app.isPackaged) {
+    candidates.push(app.getAppPath());
+    candidates.push(path.resolve(__dirname, '../..'));
+  }
+
+  try {
+    const pkgPath = path.join(app.getAppPath(), 'package.json');
+    if (fs.existsSync(pkgPath)) {
+      const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as { rhSourceDir?: string };
+      candidates.push(pkg.rhSourceDir);
+    }
+  } catch {
+    // Ignore packaged metadata read errors
+  }
+
+  if (process.env.PORTABLE_EXECUTABLE_DIR) {
+    candidates.push(process.env.PORTABLE_EXECUTABLE_DIR);
+    candidates.push(path.resolve(process.env.PORTABLE_EXECUTABLE_DIR, '..'));
+  }
+
+  candidates.push(path.resolve(path.dirname(process.execPath), '../..'));
+
+  for (const candidate of candidates) {
+    if (isProjectSourceDir(candidate)) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+function launchExeGeneratorFromApp(): ExeGeneratorResult {
+  const projectRoot = resolveProjectRootForGenerator();
+  if (!projectRoot) {
+    return {
+      ok: false,
+      error:
+        'Pasta do código-fonte do RetroHelper não encontrada. Execute Gerar-RetroHelper.exe diretamente na pasta do projeto.',
+    };
+  }
+
+  const generatorExe = path.join(projectRoot, 'Gerar-RetroHelper.exe');
+  if (!fs.existsSync(generatorExe)) {
+    return {
+      ok: false,
+      error: `Gerar-RetroHelper.exe não encontrado em ${projectRoot}.`,
+    };
+  }
+
+  const args = [`--project=${projectRoot}`];
+  if (app.isPackaged) {
+    const relaunchTarget = process.env.PORTABLE_EXECUTABLE_FILE || process.execPath;
+    args.push(`--relaunch-target=${relaunchTarget}`);
+  }
+
+  try {
+    const child = spawn(generatorExe, args, {
+      cwd: projectRoot,
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: false,
+    });
+    child.unref();
+
+    if (app.isPackaged) {
+      setTimeout(() => {
+        app.quit();
+      }, 250);
+    }
+
+    return { ok: true };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return { ok: false, error: `Falha ao iniciar o gerador de .exe: ${msg}` };
+  }
 }
 
 function registerIpcHandlers(): void {
@@ -394,6 +497,10 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle('rh:update-opacity', (_event, opacity: number) => {
     return coordinator!.setOpacity(opacity);
+  });
+
+  ipcMain.handle('rh:launch-exe-generator', () => {
+    return launchExeGeneratorFromApp();
   });
 
   ipcMain.handle('rh:set-demo-scenario', (_event, scenario: DemoScenarioKey) => {

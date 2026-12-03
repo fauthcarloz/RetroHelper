@@ -3,6 +3,7 @@ import type {
   ConnectAccountPayload,
   ConnectAccountResult,
   DemoScenarioKey,
+  ExeGeneratorResult,
   IslandEventPayload,
   IslandPlacement,
   RetroHelperBridge,
@@ -19,6 +20,8 @@ const bridge: RetroHelperBridge = {
   markNewsRead: () => ipcRenderer.invoke('rh:mark-news-read') as Promise<RetroHelperSnapshot>,
   updateOpacity: (opacity: number) =>
     ipcRenderer.invoke('rh:update-opacity', opacity) as Promise<RetroHelperSnapshot>,
+  launchExeGenerator: () =>
+    ipcRenderer.invoke('rh:launch-exe-generator') as Promise<ExeGeneratorResult>,
   setDemoScenario: (scenario: DemoScenarioKey) =>
     ipcRenderer.invoke('rh:set-demo-scenario', scenario) as Promise<RetroHelperSnapshot>,
   triggerDemoEvent: (kind: 'unlock' | 'missable', points: number) =>

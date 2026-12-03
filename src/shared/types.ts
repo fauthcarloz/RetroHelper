@@ -124,6 +124,11 @@ export interface ConnectAccountResult {
   snapshot?: RetroHelperSnapshot;
 }
 
+export interface ExeGeneratorResult {
+  ok: boolean;
+  error?: string;
+}
+
 export interface RetroHelperBridge {
   getSnapshot: () => Promise<RetroHelperSnapshot>;
   connectAccount: (payload: ConnectAccountPayload) => Promise<ConnectAccountResult>;
@@ -131,6 +136,7 @@ export interface RetroHelperBridge {
   syncNow: () => Promise<RetroHelperSnapshot>;
   markNewsRead: () => Promise<RetroHelperSnapshot>;
   updateOpacity: (opacity: number) => Promise<RetroHelperSnapshot>;
+  launchExeGenerator: () => Promise<ExeGeneratorResult>;
   setDemoScenario: (scenario: DemoScenarioKey) => Promise<RetroHelperSnapshot>;
   triggerDemoEvent: (kind: 'unlock' | 'missable', points: number) => Promise<void>;
   setOverlayInteractive: (interactive: boolean) => void;

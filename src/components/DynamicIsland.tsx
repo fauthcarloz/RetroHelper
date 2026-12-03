@@ -586,6 +586,9 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
                   const next = await window.retroHelper.updateOpacity(val);
                   onRefreshSnapshot(next);
                 }}
+                onLaunchExeGenerator={async () => {
+                  return window.retroHelper.launchExeGenerator();
+                }}
                 onCloseSettings={() => setSettingsOpen(false)}
               />
             ) : isPlaying && game ? (

@@ -10,6 +10,10 @@ out/
 *.msi
 *.nupkg
 
+# Gerador local de .exe
+Gerar-RetroHelper.exe
+scripts/exe-generator/
+
 # Bancos locais e cache
 *.sqlite
 *.sqlite-shm

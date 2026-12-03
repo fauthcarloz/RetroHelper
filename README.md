@@ -14,7 +14,12 @@ npm install
 # Rodar em modo desenvolvimento (Vite + Electron na bandeja)
 npm run dev
 
-# Gerar versão executável (.exe) em release/win-unpacked/RetroHelper.exe
+# Gerar / atualizar versão executável (.exe) rapidamente
+# Basta dar dois cliques em Gerar-RetroHelper.exe na pasta do projeto,
+# clicar em "Gerar / Atualizar .exe" nas Configurações do app, ou rodar:
+npm run update:exe
+
+# Gerar versão executável completa do zero (win-unpacked + portátil)
 npm run pack:win
 ```
 

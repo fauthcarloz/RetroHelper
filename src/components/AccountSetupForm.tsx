@@ -7,6 +7,7 @@ interface AccountSetupFormProps {
   onConnect: (username: string, webApiKey: string) => Promise<{ ok: boolean; error?: string }>;
   onDisconnect: () => Promise<void>;
   onOpacityChange: (opacity: number) => Promise<void>;
+  onLaunchExeGenerator: () => Promise<{ ok: boolean; error?: string }>;
   onCloseSettings: () => void;
 }
 
@@ -16,6 +17,7 @@ export function AccountSetupForm({
   onConnect,
   onDisconnect,
   onOpacityChange,
+  onLaunchExeGenerator,
   onCloseSettings,
 }: AccountSetupFormProps) {
   const formTitleId = useId();
@@ -34,6 +36,21 @@ export function AccountSetupForm({
   const [keyError, setKeyError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [generatorMessage, setGeneratorMessage] = useState<string | null>(null);
+  const [launchingGenerator, setLaunchingGenerator] = useState(false);
+
+  const handleLaunchGenerator = async () => {
+    if (launchingGenerator) return;
+    setLaunchingGenerator(true);
+    setGeneratorMessage('Abrindo gerador e lendo os arquivos do projeto...');
+    const res = await onLaunchExeGenerator();
+    setLaunchingGenerator(false);
+    if (res.ok) {
+      setGeneratorMessage('Gerador iniciado! Acompanhe na janela que abriu.');
+    } else {
+      setGeneratorMessage(res.error ?? 'Não foi possível iniciar o gerador de .exe.');
+    }
+  };
 
   const checkUsername = (val: string): string | null => {
     const trimmed = val.trim();
@@ -267,6 +284,41 @@ export function AccountSetupForm({
           </div>
         </div>
       </form>
+
+      {/* One-Click .exe Generator / Updater Card */}
+      <div
+        className="p-3 rounded-lg border space-y-2"
+        style={{ background: 'var(--row)', borderColor: 'var(--line)' }}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <h3 className="font-semibold text-xs">Gerador de Executável (.exe)</h3>
+            <p className="text-[11px] leading-snug mt-0.5" style={{ color: 'var(--ink-2)' }}>
+              Lê os arquivos atuais e altera o .exe já criado (ou cria um novo se não existir).
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={launchingGenerator}
+            onClick={() => void handleLaunchGenerator()}
+            className="shrink-0 px-2.5 py-1.5 rounded-lg font-semibold text-[11px] cursor-pointer"
+            style={{
+              background: 'var(--accent-soft)',
+              color: 'var(--accent)',
+              border: '1px solid rgba(82, 224, 157, 0.28)',
+              opacity: launchingGenerator ? 0.65 : 1,
+            }}
+          >
+            {launchingGenerator ? 'Abrindo...' : 'Gerar / Atualizar .exe'}
+          </button>
+        </div>
+
+        {generatorMessage && (
+          <p className="text-[11px]" style={{ color: 'var(--ink-2)' }}>
+            {generatorMessage}
+          </p>
+        )}
+      </div>
     </div>
   );
 }
