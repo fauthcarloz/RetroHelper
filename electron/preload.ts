@@ -18,6 +18,10 @@ const bridge: RetroHelperBridge = {
     ipcRenderer.invoke('rh:disconnect-account') as Promise<RetroHelperSnapshot>,
   syncNow: () => ipcRenderer.invoke('rh:sync-now') as Promise<RetroHelperSnapshot>,
   markNewsRead: () => ipcRenderer.invoke('rh:mark-news-read') as Promise<RetroHelperSnapshot>,
+  togglePinGame: (gameId: number) =>
+    ipcRenderer.invoke('rh:toggle-pin-game', Number(gameId)) as Promise<RetroHelperSnapshot>,
+  migratePinnedGames: (gameIds: number[]) =>
+    ipcRenderer.invoke('rh:migrate-pins', gameIds) as Promise<RetroHelperSnapshot>,
   updateOpacity: (opacity: number) =>
     ipcRenderer.invoke('rh:update-opacity', opacity) as Promise<RetroHelperSnapshot>,
   getOpenAtLogin: () => ipcRenderer.invoke('rh:get-open-at-login') as Promise<boolean>,
@@ -36,6 +40,9 @@ const bridge: RetroHelperBridge = {
   },
   focusOverlay: () => {
     ipcRenderer.send('rh:focus-overlay');
+  },
+  blurOverlay: () => {
+    ipcRenderer.send('rh:blur-overlay');
   },
   startWindowDrag: (pointerOffsetFromIslandCenterX: number, currentIslandWidth: number) => {
     ipcRenderer.send(
@@ -91,6 +98,13 @@ const bridge: RetroHelperBridge = {
     ipcRenderer.on('rh:expand', listener);
     return () => {
       ipcRenderer.removeListener('rh:expand', listener);
+    };
+  },
+  onToggleExpandRequest: (callback: () => void) => {
+    const listener = () => callback();
+    ipcRenderer.on('rh:toggle-expand', listener);
+    return () => {
+      ipcRenderer.removeListener('rh:toggle-expand', listener);
     };
   },
 };

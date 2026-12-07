@@ -12,6 +12,7 @@ export interface AchievementItem {
   isMissable: boolean;
   matchesArea?: boolean;
   unlockedHardcore: boolean;
+  unlockedSoftcoreOnly?: boolean;
   rarityPct: number | null;
 }
 
@@ -22,6 +23,7 @@ export interface ActiveGameState {
   coverUrl: string;
   richPresence: string;
   emulatorName: string | null;
+  isRemoteSession?: boolean;
   sessionMinutes: number;
   earnedHardcore: number;
   totalAchievements: number;
@@ -70,6 +72,7 @@ export interface UserProfileSummary {
 export interface RecentAchievementItem {
   id: number;
   title: string;
+  description?: string;
   gameId: number;
   gameTitle: string;
   consoleName: string;
@@ -104,28 +107,27 @@ export interface FavoriteGameItem {
   url?: string;
 }
 
+export type NewsSection = 'official' | 'new_sets' | 'played_revisions' | 'favorite_wip';
+
 export interface NewsItem {
   id: string;
   title: string;
+  consoleName: string;
   tag: string;
   tagTone: 'accent' | 'amber';
+  iconUrl: string;
   summary: string;
-  iconUrl: string;
-  consoleName?: string;
-  url?: string;
   unread: boolean;
-}
-
-export interface IdleSuggestionItem {
-  id: string;
-  gameId: number;
-  title: string;
-  consoleName: string;
-  iconUrl: string;
-  rightLabel: string;
-  rightTone: 'accent' | 'muted';
-  detail: string;
   url?: string;
+  // Novos campos estruturados da aba Novidades
+  section?: NewsSection;
+  developer?: string;
+  dateLabel?: string;
+  sortTs?: number;
+  achievementsCount?: number | null;
+  pointsTotal?: number | null;
+  statusLabel?: string;
+  isRevision?: boolean;
 }
 
 export interface IslandEventPayload {
@@ -146,9 +148,29 @@ export interface AccountStatus {
   syncError: string | null;
 }
 
+export interface PlaySessionItem {
+  id: number;
+  gameId: number;
+  gameTitle: string;
+  consoleName: string;
+  source: 'local' | 'remote';
+  startedAt: number;
+  endedAt: number;
+  durationMinutes: number;
+  achievementsEarned: number;
+}
+
+export interface PlaytimeStats {
+  totalMinutes: number;
+  weekMinutes: number;
+  sessionsCount: number;
+  recentSessions: PlaySessionItem[];
+}
+
 export interface IslandPlacement {
   dockEdge: DockEdge;
   anchorXRatio: number;
+  displayId: number | null;
   localLeftCollapsedIdle: number;
   localLeftCollapsedPlaying: number;
   localLeftExpanded: number;
@@ -158,6 +180,7 @@ export interface AppSettings {
   opacity: number;
   dockEdge: DockEdge;
   anchorXRatio: number;
+  displayId: number | null;
 }
 
 export interface RetroHelperSnapshot {
@@ -173,7 +196,8 @@ export interface RetroHelperSnapshot {
   incompleteGames: IncompleteGameItem[];
   favorites: FavoriteGameItem[];
   news: NewsItem[];
-  suggestions: IdleSuggestionItem[];
+  pinnedGameIds: number[];
+  playStats: PlaytimeStats;
 }
 
 export type DemoScenarioKey = 'playing_long' | 'playing_short' | 'idle_notif' | 'idle_clean';
@@ -200,6 +224,8 @@ export interface RetroHelperBridge {
   disconnectAccount: () => Promise<RetroHelperSnapshot>;
   syncNow: () => Promise<RetroHelperSnapshot>;
   markNewsRead: () => Promise<RetroHelperSnapshot>;
+  togglePinGame: (gameId: number) => Promise<RetroHelperSnapshot>;
+  migratePinnedGames: (gameIds: number[]) => Promise<RetroHelperSnapshot>;
   updateOpacity: (opacity: number) => Promise<RetroHelperSnapshot>;
   getOpenAtLogin: () => Promise<boolean>;
   setOpenAtLogin: (enabled: boolean) => Promise<boolean>;
@@ -209,6 +235,7 @@ export interface RetroHelperBridge {
   triggerDemoEvent: (kind: 'unlock' | 'missable', points: number) => Promise<void>;
   setOverlayInteractive: (interactive: boolean) => void;
   focusOverlay: () => void;
+  blurOverlay: () => void;
   startWindowDrag: (pointerOffsetFromIslandCenterX: number, currentIslandWidth: number) => void;
   endWindowDrag: () => void;
   openExternalUrl: (url: string) => void;
@@ -217,6 +244,7 @@ export interface RetroHelperBridge {
   onIslandEvent: (callback: (event: IslandEventPayload) => void) => () => void;
   onCollapseRequest: (callback: () => void) => () => void;
   onExpandRequest: (callback: (openSettings?: boolean) => void) => () => void;
+  onToggleExpandRequest: (callback: () => void) => () => void;
 }
 
 declare global {

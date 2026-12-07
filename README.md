@@ -1,9 +1,6 @@
 # RetroHelper
 
-Companion desktop para **RetroAchievements** no Windows. Roda em segundo plano na bandeja do sistema e aparece como uma **Dynamic Island** translúcida no canto superior da tela — acompanhando seu jogo atual, avisando sobre conquistas perdíveis, trazendo novidades do site e te lembrando dos jogos que ficaram para trás.
-
-> [!TIP]
-> **Fase 1 implementada!** Você já pode rodar o RetroHelper localmente ou gerar o executável `.exe` para Windows.
+Companion desktop para **RetroAchievements** no Windows. Roda silenciosamente na bandeja do sistema e projeta uma **Dynamic Island** translúcida e *click-through* ancorada no topo ou na base de qualquer monitor — acompanhando sua sessão atual (local ou remota), alertando sobre conquistas perdíveis na área em que você está, monitorando novidades/revisões de sets e organizando seus jogos incompletos e favoritos com foco em **Hardcore Mastery**.
 
 ## Como executar
 
@@ -14,78 +11,65 @@ npm install
 # Rodar em modo desenvolvimento (Vite + Electron na bandeja)
 npm run dev
 
+# Verificar tipagem, build e smoke test do Electron
+npm run typecheck
+npm run smoke
+
 # Gerar / atualizar versão executável (.exe) rapidamente
-# Basta dar dois cliques em Gerar-RetroHelper.exe na pasta do projeto,
-# clicar em "Gerar / Atualizar .exe" nas Configurações do app, ou rodar:
+# Clique em "Gerar / Atualizar .exe..." no menu da bandeja do Windows,
+# dê dois cliques em Gerar-RetroHelper.exe na pasta do projeto, ou rode:
 npm run update:exe
 
 # Gerar versão executável completa do zero (win-unpacked + portátil)
 npm run pack:win
 ```
 
-Ao abrir pela primeira vez, o app inicia em **Modo Demonstração** (você também pode testar os troféus **Bronze, Prata, Ouro, Diamante** e o **Alerta de Perdível** clicando com o botão direito no ícone `RH` na bandeja do Windows). Para conectar sua conta real, clique na Dynamic Island → **Config** e cole seu usuário + `Web API Key`.
+Ao abrir sem conta vinculada, o app inicia em **Modo Demonstração** (você também pode simular cenários e disparar troféus **Bronze, Prata, Ouro, Diamante** e **Alerta de Perdível** clicando com o botão direito no ícone `RH` na bandeja do Windows). Para conectar sua conta, abra a Dynamic Island → engrenagem (**Configurações**) e informe seu usuário + `Web API Key`.
 
-## Por que existe
+## Dynamic Island e Atalho Global
 
-O site do RetroAchievements é ótimo como banco de dados, mas não acompanha você enquanto joga nem te lembra do que ficou parado. O RetroHelper cobre essa lacuna com foco em **Hardcore** e **Mastery**.
+- **Atalho global:** pressione **`Alt+R`** a qualquer momento (inclusive durante o jogo em *Windowed/Borderless Fullscreen*) para expandir ou recolher o painel sem usar o mouse.
+- **Posicionamento livre:** arraste a cápsula ou o cabeçalho do painel horizontalmente, entre monitores ou para o topo/base da tela.
+- **Recolhimento rápido:** clicar fora do painel (`blur`) ou pressionar `Escape` recolhe a ilha imediatamente, lembrando a última aba visitada fora de jogo.
 
-## Dynamic Island
-
-Fica sempre no canto superior direito, discreta, e expande ao clicar.
-
-| Estado | Recolhida | Expandida |
+| Estado | Recolhida | Expandida (`384×468px`) |
 | :--- | :--- | :--- |
-| **Em jogo** | Logo `RH` colorida + nome completo do jogo + `% masterizado` | Progresso descritivo, pontos, próximas metas e perdíveis |
-| **Fora do jogo** | Apenas o ícone `RH` cinza | Notícias do site, últimos jogados e ideias do backlog |
-| **Fora do jogo com novidade** | Ícone `RH` cinza com glow laranja suave | Mesmo conteúdo, com itens não lidos destacados |
+| **Em jogo** | Capa do jogo + título completo (marquee) + troféu por faixa (`0–25%` Bronze, `26–50%` Prata, `51–75%` Ouro, `76–99%` Diamante, `100% masterizado`) | Card do jogo com Rich Presence, barra de Mastery Hardcore, busca e filtros *Perdíveis* / *Na área* |
+| **Fora de jogo** | Apenas o emblema `RH` discreto (`42×34px`) | Abas **Perfil**, **Favoritos** e **Novidades** + **Configurações** |
+| **Fora de jogo com novidade** | Emblema `RH` com respiração âmbar suave | Ponto âmbar na aba **Novidades** e badge `Novo` nos itens recém-chegados ao abrir a aba |
 
-### Regras visuais
+## Funcionalidades principais
 
-- **Nome do jogo sempre por extenso**: fica parado quando cabe e desliza suavemente quando é longo demais.
-- **Porcentagens descritivas**: `77% do Mastery concluído · 34 de 44 conquistas`, nunca um número solto.
-- **Eventos crescem só na vertical**: a largura da ilha não muda; a altura vai no máximo ao dobro (`34px → 62px`).
-- **Transição do ícone**: o `RH` gira e vira o troféu ou o alerta, e gira de volta ao fechar.
-- **Conquista desbloqueada**: visual básico — foto da conquista, troféu e nome, depois a descrição breve, e fecha.
-- **Alerta de perdível**: tom âmbar sóbrio, perceptível sem ser extravagante.
+- **Detecção híbrida confirmada**: monitora 29 processos de emuladores no Windows (`tasklist.exe`) para acelerar o polling (`10s`) e confirma atividade real na API do RetroAchievements (evitando falso *Em jogo* com emulador parado no menu). Também acompanha sessões remotas (celular, portáteis, Switch).
+- **Alertas de conquistas e perdíveis na área**:
+  - Com a ilha recolhida, cresce apenas na vertical (`320×62px`) em dois tempos (título/pontos → descrição).
+  - Com o painel já aberto, exibe um **banner compacto no topo** sem fechar o que você está lendo.
+  - Avisos de perdíveis disparam apenas quando o Rich Presence indica que você está na área correspondente.
+- **Foco em Hardcore com suporte a reconquista Softcore**: o Mastery considera exclusivamente conquistas Hardcore; conquistas obtidas apenas em Softcore continuam pendentes com marcação `SC` (mantendo o jogo em *Incompletos para finalizar* e notificando quando refeitas em Hardcore).
+- **Perfil e Histórico**: resumo da conta, badges deduplicadas, histórico de sessões (`>= 2 min`), últimas 6 conquistas com descrição expansível e lista completa de jogos incompletos com busca, filtro de console e **Pin** persistido em SQLite.
+- **Favoritos (*Want to Play*)**: sugestão rápida (*Para começar agora*), busca/filtro por console, **Pin** e sinopse sob demanda via Wikipedia (PT/EN).
+- **Radar de Novidades (4 seções)**:
+  1. *Notícias oficiais* (RSS do RetroAchievements);
+  2. *Sets recém-lançados* com filtro por console;
+  3. *Revisões nos seus jogos* (alerta quando um jogo que você já jogou ou masterizou entra em revisão ou recebe revisão publicada);
+  4. *Favoritos em desenvolvimento* (claims ativos nos itens da sua lista *Want to Play*).
 
-### Troféus por pontos
+## Troféus por pontuação da conquista
 
 | Pontos | Troféu |
 | :--- | :--- |
-| 1 a 5 | 🥉 Bronze |
-| 10 | 🥈 Prata |
-| 25 | 🥇 Ouro |
-| 50 a 100 | 💎 Diamante |
+| 1 a 9 | Bronze |
+| 10 a 24 | Prata |
+| 25 a 49 | Ouro |
+| 50+ | Diamante |
 
-## Funcionalidades planejadas
+## Documentação complementar
 
-- **Detecção híbrida do jogo**: API do RetroAchievements + processos de emuladores abertos no Windows (RetroArch, DuckStation, PCSX2, PPSSPP, Dolphin, Flycast, Azahar/Citra, RALibretro, BizHawk, Snes9x, mGBA). Também acompanha jogos no celular e Switch pela API.
-- **Alertas preventivos de perdíveis** durante a sessão.
-- **Backlog melhorado**: importa o *Want to Play* com prioridades, tags e status (Foco atual, Pausado, Dropado, Masterizado).
-- **Radar do site**: novos sets nos seus consoles favoritos, eventos (Achievement of the Week, mensais) e revisões de sets que você jogou.
-- **Convites para jogar** configuráveis por horário, dia e frequência, com modo silencioso.
-- **Estatísticas** de sessões, tempo jogado e ritmo de conquistas.
-- **Notas e guias** salvos por jogo.
-- **Configurações**: transparência da ilha, notificações e conta.
-
-## Stack planejada
-
-| Camada | Tecnologia |
-| :--- | :--- |
-| Desktop / `.exe` | Electron + electron-builder |
-| Interface | React + TypeScript + Vite |
-| Banco local | SQLite |
-| Integração | RetroAchievements Web API (`@retroachievements/api`) |
+- [ARCHITECTURE.md](ARCHITECTURE.md) — arquitetura Electron/React/SQLite, janela overlay, fluxo de polling e persistência.
+- [DECISIONS.md](DECISIONS.md) — decisões de produto e engenharia consolidadas.
 
 > [!IMPORTANT]
-> A `Web API Key` do RetroAchievements fica armazenada apenas localmente e criptografada. Nunca deve ser commitada.
-
-## Roadmap
-
-1. **Fundação** — estrutura do app, bandeja do sistema, conexão com a conta, detecção do jogo, Dynamic Island em jogo e backlog.
-2. **Notificações** — conquistas, alertas de perdíveis, radar do site e convites para jogar.
-3. **Estatísticas e notas** — histórico de sessões, dashboard pessoal e guias por jogo.
-4. **Polimento e distribuição** — tela de configurações, identidade visual final e instalador `.exe`.
+> A `Web API Key` do RetroAchievements é armazenada apenas localmente no SQLite com criptografia DPAPI do Windows (`electron.safeStorage`).
 
 ## Créditos
 

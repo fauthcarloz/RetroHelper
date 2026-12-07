@@ -2,6 +2,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { app } from 'electron';
+import type { PlaySessionItem, PlaytimeStats } from '../../src/shared/types';
 
 export class LocalDatabase {
   private db: DatabaseSync;
@@ -43,13 +44,33 @@ export class LocalDatabase {
         read_at INTEGER NOT NULL
       );
 
-      CREATE TABLE IF NOT EXISTS backlog_meta (
+      DROP TABLE IF EXISTS backlog_meta;
+
+      CREATE TABLE IF NOT EXISTS pinned_games (
         game_id INTEGER PRIMARY KEY,
-        status TEXT NOT NULL DEFAULT 'want_to_play',
-        priority INTEGER NOT NULL DEFAULT 2,
-        notes TEXT NOT NULL DEFAULT '',
+        pinned_at INTEGER NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS snapshot_cache (
+        username TEXT PRIMARY KEY,
+        payload TEXT NOT NULL,
         updated_at INTEGER NOT NULL
       );
+
+      CREATE TABLE IF NOT EXISTS play_sessions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        game_id INTEGER NOT NULL,
+        game_title TEXT NOT NULL,
+        console_name TEXT NOT NULL,
+        source TEXT NOT NULL DEFAULT 'local',
+        started_at INTEGER NOT NULL,
+        ended_at INTEGER NOT NULL,
+        duration_minutes INTEGER NOT NULL DEFAULT 1,
+        achievements_earned INTEGER NOT NULL DEFAULT 0
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_play_sessions_started
+        ON play_sessions (started_at DESC);
     `);
   }
 
@@ -118,6 +139,180 @@ export class LocalDatabase {
     for (const id of newsIds) {
       stmt.run(id, now);
     }
+  }
+
+  public getPinnedGameIds(): number[] {
+    const rows = this.db
+      .prepare('SELECT game_id FROM pinned_games ORDER BY pinned_at DESC')
+      .all() as Array<{ game_id: number }>;
+    return rows.map((r) => Number(r.game_id)).filter((id) => id > 0);
+  }
+
+  public togglePinnedGame(gameId: number): number[] {
+    if (!Number.isFinite(gameId) || gameId <= 0) {
+      return this.getPinnedGameIds();
+    }
+    const exists = this.db
+      .prepare('SELECT 1 AS ok FROM pinned_games WHERE game_id = ?')
+      .get(gameId) as { ok?: number } | undefined;
+
+    if (exists?.ok) {
+      this.db.prepare('DELETE FROM pinned_games WHERE game_id = ?').run(gameId);
+    } else {
+      this.db
+        .prepare('INSERT OR REPLACE INTO pinned_games (game_id, pinned_at) VALUES (?, ?)')
+        .run(gameId, Date.now());
+    }
+    return this.getPinnedGameIds();
+  }
+
+  public seedPinnedGames(gameIds: number[]): number[] {
+    const stmt = this.db.prepare(
+      'INSERT OR IGNORE INTO pinned_games (game_id, pinned_at) VALUES (?, ?)'
+    );
+    const now = Date.now();
+    for (let i = 0; i < gameIds.length; i++) {
+      const id = Number(gameIds[i]);
+      if (Number.isFinite(id) && id > 0) {
+        stmt.run(id, now - i);
+      }
+    }
+    return this.getPinnedGameIds();
+  }
+
+  public saveSnapshotCache(username: string, payloadJson: string): void {
+    const stmt = this.db.prepare(`
+      INSERT INTO snapshot_cache (username, payload, updated_at)
+      VALUES (?, ?, ?)
+      ON CONFLICT(username) DO UPDATE SET
+        payload = excluded.payload,
+        updated_at = excluded.updated_at
+    `);
+    stmt.run(username.toLowerCase(), payloadJson, Date.now());
+  }
+
+  public loadSnapshotCache(username: string): { payload: string; updatedAt: number } | null {
+    const stmt = this.db.prepare(
+      'SELECT payload, updated_at FROM snapshot_cache WHERE username = ?'
+    );
+    const row = stmt.get(username.toLowerCase()) as
+      | { payload?: string; updated_at?: number }
+      | undefined;
+    if (!row?.payload) return null;
+    return {
+      payload: row.payload,
+      updatedAt: Number(row.updated_at) || 0,
+    };
+  }
+
+  public clearSnapshotCache(username?: string): void {
+    if (username) {
+      this.db
+        .prepare('DELETE FROM snapshot_cache WHERE username = ?')
+        .run(username.toLowerCase());
+    } else {
+      this.db.exec('DELETE FROM snapshot_cache');
+    }
+  }
+
+  public createPlaySession(input: {
+    gameId: number;
+    gameTitle: string;
+    consoleName: string;
+    source: 'local' | 'remote';
+    startedAt: number;
+  }): number {
+    const stmt = this.db.prepare(`
+      INSERT INTO play_sessions (
+        game_id, game_title, console_name, source, started_at, ended_at, duration_minutes, achievements_earned
+      )
+      VALUES (?, ?, ?, ?, ?, ?, 1, 0)
+    `);
+    const res = stmt.run(
+      input.gameId,
+      input.gameTitle,
+      input.consoleName,
+      input.source,
+      input.startedAt,
+      input.startedAt
+    );
+    return Number(res.lastInsertRowid);
+  }
+
+  public updatePlaySession(
+    sessionId: number,
+    endedAt: number,
+    durationMinutes: number,
+    achievementsEarned: number
+  ): void {
+    const stmt = this.db.prepare(`
+      UPDATE play_sessions
+      SET ended_at = ?, duration_minutes = ?, achievements_earned = ?
+      WHERE id = ?
+    `);
+    stmt.run(
+      endedAt,
+      Math.max(1, Math.round(durationMinutes)),
+      Math.max(0, Math.round(achievementsEarned)),
+      sessionId
+    );
+  }
+
+  public getPlaytimeStats(recentLimit = 6): PlaytimeStats {
+    const weekAgo = Date.now() - 7 * 86_400_000;
+    const totals = this.db
+      .prepare(
+        `
+        SELECT
+          COALESCE(SUM(duration_minutes), 0) AS total_minutes,
+          COALESCE(SUM(CASE WHEN started_at >= ? THEN duration_minutes ELSE 0 END), 0) AS week_minutes,
+          COUNT(*) AS sessions_count
+        FROM play_sessions
+      `
+      )
+      .get(weekAgo) as
+      | { total_minutes?: number; week_minutes?: number; sessions_count?: number }
+      | undefined;
+
+    const rows = this.db
+      .prepare(
+        `
+        SELECT id, game_id, game_title, console_name, source, started_at, ended_at, duration_minutes, achievements_earned
+        FROM play_sessions
+        ORDER BY started_at DESC
+        LIMIT ?
+      `
+      )
+      .all(recentLimit) as Array<{
+      id: number;
+      game_id: number;
+      game_title: string;
+      console_name: string;
+      source: string;
+      started_at: number;
+      ended_at: number;
+      duration_minutes: number;
+      achievements_earned: number;
+    }>;
+
+    const recentSessions: PlaySessionItem[] = rows.map((r) => ({
+      id: Number(r.id),
+      gameId: Number(r.game_id),
+      gameTitle: r.game_title,
+      consoleName: r.console_name,
+      source: r.source === 'remote' ? 'remote' : 'local',
+      startedAt: Number(r.started_at),
+      endedAt: Number(r.ended_at),
+      durationMinutes: Number(r.duration_minutes) || 1,
+      achievementsEarned: Number(r.achievements_earned) || 0,
+    }));
+
+    return {
+      totalMinutes: Number(totals?.total_minutes) || 0,
+      weekMinutes: Number(totals?.week_minutes) || 0,
+      sessionsCount: Number(totals?.sessions_count) || 0,
+      recentSessions,
+    };
   }
 
   public close(): void {

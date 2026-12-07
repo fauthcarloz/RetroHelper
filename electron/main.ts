@@ -5,6 +5,7 @@ import {
   app,
   BrowserWindow,
   dialog,
+  globalShortcut,
   ipcMain,
   Menu,
   screen,
@@ -48,8 +49,12 @@ const synopsisCache = new Map<string, string | null>();
 let dragTimer: NodeJS.Timeout | null = null;
 let activeDragState: {
   pointerOffsetX: number;
+  pointerOffsetY: number;
   dockEdge: DockEdge;
   anchorXRatio: number;
+  displayId: number | null;
+  lastWinX: number;
+  lastWinY: number;
 } | null = null;
 
 function clamp(min: number, max: number, value: number): number {
@@ -153,12 +158,22 @@ async function getGameSynopsisFromWiki(title: string, consoleName?: string): Pro
   return null;
 }
 
+function resolveDisplay(displayId?: number | null): Electron.Display {
+  const allDisplays = screen.getAllDisplays();
+  if (typeof displayId === 'number') {
+    const found = allDisplays.find((d) => d.id === displayId);
+    if (found) return found;
+  }
+  return screen.getPrimaryDisplay();
+}
+
 function computeOverlayLayout(
   dockEdge: DockEdge,
-  anchorXRatio: number
+  anchorXRatio: number,
+  displayId: number | null = null
 ): { winX: number; winY: number; placement: IslandPlacement } {
-  const primaryDisplay = screen.getPrimaryDisplay();
-  const { x: waX, y: waY, width: waW, height: waH } = primaryDisplay.workArea;
+  const targetDisplay = resolveDisplay(displayId);
+  const { x: waX, y: waY, width: waW, height: waH } = targetDisplay.workArea;
 
   const safeRatio = clamp(0, 1, anchorXRatio);
   const minCenter = waX + SIDE_PAD + IDLE_PILL_W / 2;
@@ -184,6 +199,7 @@ function computeOverlayLayout(
     placement: {
       dockEdge,
       anchorXRatio: safeRatio,
+      displayId: targetDisplay.id,
       localLeftCollapsedIdle: localLeftFor(IDLE_PILL_W),
       localLeftCollapsedPlaying: localLeftFor(PLAYING_PILL_W),
       localLeftExpanded: localLeftFor(EXPANDED_W),
@@ -191,8 +207,12 @@ function computeOverlayLayout(
   };
 }
 
-function applyOverlayPosition(dockEdge: DockEdge, anchorXRatio: number): IslandPlacement {
-  const layout = computeOverlayLayout(dockEdge, anchorXRatio);
+function applyOverlayPosition(
+  dockEdge: DockEdge,
+  anchorXRatio: number,
+  displayId: number | null = null
+): IslandPlacement {
+  const layout = computeOverlayLayout(dockEdge, anchorXRatio, displayId);
   if (overlayWindow && !overlayWindow.isDestroyed()) {
     const [curX, curY] = overlayWindow.getPosition();
     if (curX !== layout.winX || curY !== layout.winY) {
@@ -208,10 +228,21 @@ function stopWindowDrag(persist = true): void {
     dragTimer = null;
   }
   if (activeDragState && persist && coordinator) {
-    const { dockEdge, anchorXRatio } = activeDragState;
+    const cursor = screen.getCursorScreenPoint();
+    const nearestDisplay = screen.getDisplayNearestPoint(cursor);
+    const { y: waY, height: waH } = nearestDisplay.workArea;
+    const midY = waY + waH / 2;
+
+    const snappedEdge: DockEdge = cursor.y >= midY ? 'bottom' : 'top';
+    const finalRatio = clamp(0, 1, activeDragState.anchorXRatio);
+    const displayId = nearestDisplay.id;
+
     activeDragState = null;
-    applyOverlayPosition(dockEdge, anchorXRatio);
-    coordinator.savePlacementSettings(dockEdge, anchorXRatio);
+    const placement = applyOverlayPosition(snappedEdge, finalRatio, displayId);
+    if (overlayWindow && !overlayWindow.isDestroyed()) {
+      overlayWindow.webContents.send('rh:placement', placement);
+    }
+    coordinator.savePlacementSettings(snappedEdge, finalRatio, displayId);
   } else {
     activeDragState = null;
   }
@@ -235,9 +266,10 @@ if (!canBootApp) {
 function createOverlayWindow(
   initialEdge: DockEdge,
   initialRatio: number,
+  initialDisplayId: number | null,
   iconPath?: string
 ): BrowserWindow {
-  const initialLayout = computeOverlayLayout(initialEdge, initialRatio);
+  const initialLayout = computeOverlayLayout(initialEdge, initialRatio, initialDisplayId);
 
   const win = new BrowserWindow({
     width: WIN_WIDTH,
@@ -266,7 +298,7 @@ function createOverlayWindow(
     },
   });
 
-  win.setAlwaysOnTop(true, 'pop-up-menu');
+  win.setAlwaysOnTop(true, 'screen-saver');
   win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
 
   // Transparent empty pixels pass clicks directly through to Windows / Emulators underneath
@@ -324,88 +356,18 @@ function updateTrayStatus(isPlaying: boolean, gameTitle?: string | null): void {
   );
 }
 
-function createSystemTray(icoPath: string): void {
-  tray = new Tray(icoPath);
-  tray.setToolTip('RetroHelper');
+function triggerToggleOverlay(): void {
+  if (!overlayWindow || overlayWindow.isDestroyed()) return;
+  overlayWindow.webContents.send('rh:toggle-expand');
+}
 
-  const contextMenu = Menu.buildFromTemplate([
+function buildTrayContextMenu(): Menu {
+  return Menu.buildFromTemplate([
     {
-      label: 'Expandir RetroHelper',
-      click: () => {
-        if (overlayWindow && !overlayWindow.isDestroyed()) {
-          overlayWindow.setIgnoreMouseEvents(false);
-          overlayWindow.show();
-          overlayWindow.focus();
-          overlayWindow.webContents.send('rh:expand', false);
-        }
-      },
-    },
-    {
-      label: 'Configurações...',
-      click: () => {
-        if (overlayWindow && !overlayWindow.isDestroyed()) {
-          overlayWindow.setIgnoreMouseEvents(false);
-          overlayWindow.show();
-          overlayWindow.focus();
-          overlayWindow.webContents.send('rh:expand', true);
-        }
-      },
-    },
-    {
-      label: 'Sincronizar Agora',
-      click: () => {
-        void coordinator?.syncNow();
-      },
+      label: 'Abrir / Recolher Painel (Alt+R)',
+      click: () => triggerToggleOverlay(),
     },
     { type: 'separator' },
-    {
-      label: 'Posição Rápida na Tela',
-      submenu: [
-        {
-          label: 'Topo · Direita (Padrão)',
-          click: () => {
-            applyOverlayPosition('top', 1);
-            coordinator?.savePlacementSettings('top', 1);
-          },
-        },
-        {
-          label: 'Topo · Centro',
-          click: () => {
-            applyOverlayPosition('top', 0.5);
-            coordinator?.savePlacementSettings('top', 0.5);
-          },
-        },
-        {
-          label: 'Topo · Esquerda',
-          click: () => {
-            applyOverlayPosition('top', 0);
-            coordinator?.savePlacementSettings('top', 0);
-          },
-        },
-        { type: 'separator' },
-        {
-          label: 'Base · Direita',
-          click: () => {
-            applyOverlayPosition('bottom', 1);
-            coordinator?.savePlacementSettings('bottom', 1);
-          },
-        },
-        {
-          label: 'Base · Centro',
-          click: () => {
-            applyOverlayPosition('bottom', 0.5);
-            coordinator?.savePlacementSettings('bottom', 0.5);
-          },
-        },
-        {
-          label: 'Base · Esquerda',
-          click: () => {
-            applyOverlayPosition('bottom', 0);
-            coordinator?.savePlacementSettings('bottom', 0);
-          },
-        },
-      ],
-    },
     {
       label: 'Testar na Dynamic Island (Demo)',
       submenu: [
@@ -469,8 +431,17 @@ function createSystemTray(icoPath: string): void {
       },
     },
   ]);
+}
 
-  tray.setContextMenu(contextMenu);
+function refreshTrayMenu(): void {
+  if (!tray || tray.isDestroyed()) return;
+  tray.setContextMenu(buildTrayContextMenu());
+}
+
+function createSystemTray(icoPath: string): void {
+  tray = new Tray(icoPath);
+  tray.setToolTip('RetroHelper');
+  tray.setContextMenu(buildTrayContextMenu());
   tray.on('click', () => {
     if (overlayWindow && !overlayWindow.isDestroyed()) {
       overlayWindow.setIgnoreMouseEvents(false);
@@ -594,6 +565,14 @@ function registerIpcHandlers(): void {
     return coordinator!.markAllNewsRead();
   });
 
+  ipcMain.handle('rh:toggle-pin-game', (_event, gameId: number) => {
+    return coordinator!.togglePinGame(Number(gameId));
+  });
+
+  ipcMain.handle('rh:migrate-pins', (_event, gameIds: number[]) => {
+    return coordinator!.migratePinnedGames(Array.isArray(gameIds) ? gameIds : []);
+  });
+
   ipcMain.handle('rh:update-opacity', (_event, opacity: number) => {
     return coordinator!.setOpacity(opacity);
   });
@@ -633,8 +612,16 @@ function registerIpcHandlers(): void {
 
   ipcMain.on('rh:focus-overlay', () => {
     if (!overlayWindow || overlayWindow.isDestroyed() || isSmokeTest) return;
-    overlayWindow.showInactive();
+    overlayWindow.setIgnoreMouseEvents(false);
+    overlayWindow.show();
     overlayWindow.focus();
+    coordinator?.requestQuickSync();
+  });
+
+  ipcMain.on('rh:blur-overlay', () => {
+    if (!overlayWindow || overlayWindow.isDestroyed() || isSmokeTest) return;
+    overlayWindow.blur();
+    overlayWindow.setIgnoreMouseEvents(true, { forward: true });
   });
 
   ipcMain.on('rh:open-external', (_event, rawUrl: string) => {
@@ -648,10 +635,17 @@ function registerIpcHandlers(): void {
     stopWindowDrag(false);
 
     overlayWindow.setIgnoreMouseEvents(false);
+    const startCursor = screen.getCursorScreenPoint();
+    const [startWinX, startWinY] = overlayWindow.getPosition();
+
     activeDragState = {
       pointerOffsetX: Number(pointerOffsetX) || 0,
+      pointerOffsetY: startCursor.y - startWinY,
       dockEdge: coordinator.getDockEdge(),
       anchorXRatio: coordinator.getAnchorXRatio(),
+      displayId: coordinator.getDisplayId(),
+      lastWinX: startWinX,
+      lastWinY: startWinY,
     };
 
     const tickDrag = () => {
@@ -661,7 +655,8 @@ function registerIpcHandlers(): void {
       }
 
       const cursor = screen.getCursorScreenPoint();
-      const { x: waX, y: waY, width: waW, height: waH } = screen.getPrimaryDisplay().workArea;
+      const nearestDisplay = screen.getDisplayNearestPoint(cursor);
+      const { x: waX, y: waY, width: waW, height: waH } = nearestDisplay.workArea;
 
       const minCenter = waX + SIDE_PAD + IDLE_PILL_W / 2;
       const maxCenter = waX + waW - SIDE_PAD - IDLE_PILL_W / 2;
@@ -672,23 +667,22 @@ function registerIpcHandlers(): void {
         (desiredCenter - minCenter) / Math.max(1, maxCenter - minCenter)
       );
 
-      // Hysteresis around screen vertical midpoint so top/bottom snapping feels deliberate and stable
-      const midY = waY + waH / 2;
-      let nextEdge = activeDragState.dockEdge;
-      if (activeDragState.dockEdge === 'top' && cursor.y > midY + 48) {
-        nextEdge = 'bottom';
-      } else if (activeDragState.dockEdge === 'bottom' && cursor.y < midY - 48) {
-        nextEdge = 'top';
-      }
+      const layout = computeOverlayLayout(activeDragState.dockEdge, nextRatio, nearestDisplay.id);
+      const minWinY = activeDragState.dockEdge === 'bottom' ? waY - WIN_HEIGHT + 48 : waY - 8;
+      const maxWinY = activeDragState.dockEdge === 'bottom' ? waY + waH - WIN_HEIGHT + 8 : waY + waH - 48;
+      const freeWinY = clamp(minWinY, maxWinY, Math.round(cursor.y - activeDragState.pointerOffsetY));
 
       if (
-        Math.abs(nextRatio - activeDragState.anchorXRatio) > 0.0002 ||
-        nextEdge !== activeDragState.dockEdge
+        layout.winX !== activeDragState.lastWinX ||
+        freeWinY !== activeDragState.lastWinY ||
+        nearestDisplay.id !== activeDragState.displayId
       ) {
         activeDragState.anchorXRatio = nextRatio;
-        activeDragState.dockEdge = nextEdge;
-        const placement = applyOverlayPosition(nextEdge, nextRatio);
-        overlayWindow.webContents.send('rh:placement', placement);
+        activeDragState.displayId = nearestDisplay.id;
+        activeDragState.lastWinX = layout.winX;
+        activeDragState.lastWinY = freeWinY;
+        overlayWindow.setPosition(layout.winX, freeWinY, false);
+        overlayWindow.webContents.send('rh:placement', layout.placement);
       }
     };
 
@@ -713,7 +707,8 @@ if (canBootApp) {
       emulatorWatcher = new EmulatorWatcher();
       coordinator = new RetroHelperCoordinator({
         db,
-        computePlacement: (edge, ratio) => computeOverlayLayout(edge, ratio).placement,
+        computePlacement: (edge, ratio, displayId) =>
+          computeOverlayLayout(edge, ratio, displayId).placement,
         onSnapshotChange: (snapshot) => {
           if (overlayWindow && !overlayWindow.isDestroyed()) {
             overlayWindow.webContents.send('rh:snapshot', snapshot);
@@ -727,6 +722,8 @@ if (canBootApp) {
         },
       });
 
+      await coordinator.init();
+
       // Perform an immediate process check before opening the window so desktop idle vs game state is accurate right away
       const initialEmulator = await emulatorWatcher.scanOnce();
       coordinator.updateEmulatorState(initialEmulator);
@@ -735,6 +732,7 @@ if (canBootApp) {
       overlayWindow = createOverlayWindow(
         coordinator.getDockEdge(),
         coordinator.getAnchorXRatio(),
+        coordinator.getDisplayId(),
         trayIcons.icoPath
       );
 
@@ -742,17 +740,30 @@ if (canBootApp) {
         createSystemTray(trayIcons.icoPath);
         const snap = coordinator.getSnapshot();
         updateTrayStatus(snap.isPlaying, snap.activeGame?.title);
+        try {
+          globalShortcut.register('Alt+R', () => {
+            triggerToggleOverlay();
+          });
+        } catch (err) {
+          console.warn('[RetroHelper] Não foi possível registrar o atalho Alt+R:', err);
+        }
       }
 
-      // Reposition overlay cleanly if monitor resolution or Windows taskbar workArea changes
-      screen.on('display-metrics-changed', () => {
+      // Reposition overlay cleanly if monitor resolution, taskbar workArea, or connected displays change
+      const syncOverlayToDisplays = () => {
         if (!overlayWindow || overlayWindow.isDestroyed() || !coordinator) return;
         const placement = applyOverlayPosition(
           coordinator.getDockEdge(),
-          coordinator.getAnchorXRatio()
+          coordinator.getAnchorXRatio(),
+          coordinator.getDisplayId()
         );
         overlayWindow.webContents.send('rh:placement', placement);
-      });
+        refreshTrayMenu();
+      };
+
+      screen.on('display-metrics-changed', syncOverlayToDisplays);
+      screen.on('display-added', syncOverlayToDisplays);
+      screen.on('display-removed', syncOverlayToDisplays);
 
       if (isSmokeTest) {
         let rendererErrors = 0;
@@ -771,7 +782,7 @@ if (canBootApp) {
               rendererErrors === 0 &&
               snap &&
               typeof snap.settings.opacity === 'number' &&
-              snap.isPlaying === Boolean(emu)
+              typeof snap.isPlaying === 'boolean'
             ) {
               console.log(
                 `RETROHELPER_SMOKE_OK mode=${snap.account.mode} playing=${snap.isPlaying} dock=${snap.placement.dockEdge} news=${snap.news.length} emu=${emu?.displayName ?? 'none'}`
@@ -814,6 +825,11 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', () => {
+  try {
+    globalShortcut.unregisterAll();
+  } catch {
+    // Ignore shortcut cleanup errors
+  }
   stopWindowDrag(false);
   emulatorWatcher?.stop();
   coordinator?.stop();

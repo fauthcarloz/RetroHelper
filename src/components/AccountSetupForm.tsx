@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import type { AccountStatus } from '../shared/types';
 
 interface AccountSetupFormProps {
@@ -7,7 +7,6 @@ interface AccountSetupFormProps {
   onConnect: (username: string, webApiKey: string) => Promise<{ ok: boolean; error?: string }>;
   onDisconnect: () => Promise<void>;
   onOpacityChange: (opacity: number) => Promise<void>;
-  onLaunchExeGenerator: () => Promise<{ ok: boolean; error?: string }>;
   onCloseSettings: () => void;
 }
 
@@ -17,7 +16,6 @@ export function AccountSetupForm({
   onConnect,
   onDisconnect,
   onOpacityChange,
-  onLaunchExeGenerator,
   onCloseSettings,
 }: AccountSetupFormProps) {
   const formTitleId = useId();
@@ -40,8 +38,7 @@ export function AccountSetupForm({
   const [keyError, setKeyError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [generatorMessage, setGeneratorMessage] = useState<string | null>(null);
-  const [launchingGenerator, setLaunchingGenerator] = useState(false);
+  const closeTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -50,6 +47,9 @@ export function AccountSetupForm({
     });
     return () => {
       active = false;
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+      }
     };
   }, []);
 
@@ -63,19 +63,6 @@ export function AccountSetupForm({
       setOpenAtLogin(Boolean(confirmed));
     } finally {
       setUpdatingLoginSetting(false);
-    }
-  };
-
-  const handleLaunchGenerator = async () => {
-    if (launchingGenerator) return;
-    setLaunchingGenerator(true);
-    setGeneratorMessage('Abrindo gerador e lendo os arquivos do projeto...');
-    const res = await onLaunchExeGenerator();
-    setLaunchingGenerator(false);
-    if (res.ok) {
-      setGeneratorMessage('Gerador iniciado! Acompanhe na janela que abriu.');
-    } else {
-      setGeneratorMessage(res.error ?? 'Não foi possível iniciar o gerador de .exe.');
     }
   };
 
@@ -120,55 +107,124 @@ export function AccountSetupForm({
     if (res.ok) {
       setWebApiKey('');
       setStatusMessage('Conta conectada com sucesso!');
-      setTimeout(() => onCloseSettings(), 500);
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+      }
+      closeTimerRef.current = window.setTimeout(() => onCloseSettings(), 500);
     } else {
       setStatusMessage(res.error ?? 'Falha ao conectar conta.');
     }
   };
 
   const pctDisplay = Math.round(opacity * 100);
+  const sliderFillPct = Math.max(0, Math.min(100, ((pctDisplay - 45) / (96 - 45)) * 100));
 
   return (
-    <div className="p-3.5 space-y-3.5 text-xs">
-      {/* Preferências gerais: Opacidade + Iniciar com o Windows */}
-      <div
-        className="p-2.5 rounded-lg border space-y-2.5"
-        style={{ background: 'var(--row)', borderColor: 'var(--line)' }}
-      >
-        <div className="space-y-2">
-          <div className="flex items-center justify-between">
-            <label htmlFor={opacityId} className="font-medium">
-              Opacidade da Dynamic Island
-            </label>
-            <span className="mono text-[11px]" style={{ color: 'var(--accent)' }}>
+    <div className="px-3.5 pb-3 pt-2 space-y-2.5 text-xs">
+      {/* Cabeçalho da sub-página */}
+      <div>
+        <h1 className="text-[13px] font-semibold tracking-tight leading-tight" style={{ color: 'var(--ink)' }}>
+          Configurações
+        </h1>
+        <p className="text-[11px] leading-tight mt-0.5" style={{ color: 'var(--ink-3)' }}>
+          Aparência do overlay e conta RetroAchievements
+        </p>
+      </div>
+
+      {/* Seção 1: Aparência e Sistema */}
+      <section aria-label="Aparência e sistema" className="space-y-2.5 pt-1">
+        {/* Opacidade da Ilha */}
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <svg
+                width={13}
+                height={13}
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={2}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="shrink-0"
+                style={{ color: 'var(--ink-2)' }}
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 3v18" />
+                <path d="M12 8l5-3" />
+                <path d="M12 13l6-3.5" />
+                <path d="M12 18l4-2.5" />
+              </svg>
+              <label htmlFor={opacityId} className="font-medium truncate">
+                Opacidade da Dynamic Island
+              </label>
+            </div>
+
+            <span
+              className="mono text-[11px] font-medium px-2 py-0.5 rounded-md shrink-0"
+              style={{
+                background: 'var(--accent-soft)',
+                color: 'var(--accent)',
+              }}
+            >
               {pctDisplay}%
             </span>
           </div>
-          <input
-            id={opacityId}
-            name="islandOpacity"
-            type="range"
-            min={45}
-            max={96}
-            value={pctDisplay}
-            onChange={(e) => void onOpacityChange(Number(e.target.value) / 100)}
-            className="w-full cursor-pointer"
-            style={{ accentColor: 'var(--accent)' }}
-          />
+
+          <div className="space-y-1">
+            <input
+              id={opacityId}
+              name="islandOpacity"
+              type="range"
+              min={45}
+              max={96}
+              value={pctDisplay}
+              onChange={(e) => void onOpacityChange(Number(e.target.value) / 100)}
+              className="rh-range"
+              style={{
+                background: `linear-gradient(to right, var(--accent) 0%, var(--accent) ${sliderFillPct}%, rgba(255, 255, 255, 0.14) ${sliderFillPct}%, rgba(255, 255, 255, 0.14) 100%)`,
+              }}
+            />
+            <div className="flex justify-between text-[10px] mono" style={{ color: 'var(--ink-3)' }}>
+              <span>45%</span>
+              <span>96%</span>
+            </div>
+          </div>
         </div>
 
+        {/* Iniciar com o Windows */}
         <div
           className="pt-2.5 border-t flex items-center justify-between gap-3"
           style={{ borderColor: 'var(--line)' }}
         >
-          <div className="min-w-0">
-            <label htmlFor={openAtLoginId} className="font-medium block cursor-pointer">
-              Iniciar com o Windows
-            </label>
-            <p className="text-[11px] leading-snug mt-0.5" style={{ color: 'var(--ink-2)' }}>
-              Abre automaticamente ao ligar o computador.
-            </p>
+          <div className="flex items-center gap-2 min-w-0">
+            <svg
+              width={13}
+              height={13}
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={2}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="shrink-0"
+              style={{ color: 'var(--ink-2)' }}
+              aria-hidden="true"
+            >
+              <path d="M18.36 6.64a9 9 0 1 1-12.73 0" />
+              <line x1="12" y1="2" x2="12" y2="12" />
+            </svg>
+            <div className="min-w-0">
+              <label htmlFor={openAtLoginId} className="font-medium block cursor-pointer">
+                Iniciar com o Windows
+              </label>
+              <p className="text-[11px] leading-snug" style={{ color: 'var(--ink-3)' }}>
+                Abre automaticamente ao ligar o computador.
+              </p>
+            </div>
           </div>
+
           <button
             id={openAtLoginId}
             type="button"
@@ -190,40 +246,50 @@ export function AccountSetupForm({
             />
           </button>
         </div>
-      </div>
+      </section>
 
-      {/* RetroAchievements Account Form */}
+      {/* Seção 2: Conta RetroAchievements */}
       <form
         aria-labelledby={formTitleId}
         onSubmit={(e) => void handleSubmit(e)}
         noValidate
-        className="p-3 rounded-lg border space-y-3"
-        style={{ background: 'var(--row)', borderColor: 'var(--line)' }}
+        className="pt-3 border-t space-y-2.5"
+        style={{ borderColor: 'var(--line)' }}
       >
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <h2 id={formTitleId} className="font-semibold text-xs">
             Conta RetroAchievements
           </h2>
-          {account.connected && (
+          {account.connected ? (
             <span
-              className="mono text-[10px] px-1.5 py-0.5 rounded"
+              className="inline-flex items-center gap-1.5 mono text-[10px] px-2 py-0.5 rounded-full shrink-0"
               style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
             >
-              Conectado: {account.username}
+              <span className="w-1.5 h-1.5 rounded-full" style={{ background: 'var(--accent)' }} />
+              {account.username}
+            </span>
+          ) : (
+            <span
+              className="inline-flex items-center gap-1.5 mono text-[10px] px-2 py-0.5 rounded-full shrink-0"
+              style={{ background: 'rgba(255, 255, 255, 0.06)', color: 'var(--ink-3)' }}
+            >
+              <span className="w-1.5 h-1.5 rounded-full" style={{ background: 'var(--ink-3)' }} />
+              Desconectado
             </span>
           )}
         </div>
 
-        {/* Username Field */}
+        {/* Usuário */}
         <div className="space-y-1">
-          <label htmlFor={usernameId} className="block text-[11px]" style={{ color: 'var(--ink-2)' }}>
-            Usuário do RetroAchievements *
+          <label htmlFor={usernameId} className="block text-[11px] font-medium" style={{ color: 'var(--ink-2)' }}>
+            Usuário do RetroAchievements
           </label>
           <input
             id={usernameId}
             name="username"
             type="text"
             required
+            placeholder="Ex.: seu_usuario"
             value={username}
             autoComplete="username"
             autoCorrect="off"
@@ -250,50 +316,51 @@ export function AccountSetupForm({
           )}
         </div>
 
-        {/* Web API Key Field */}
+        {/* Web API Key com botão embutido */}
         <div className="space-y-1">
-          <div className="flex items-center justify-between">
-            <label htmlFor={apiKeyId} className="block text-[11px]" style={{ color: 'var(--ink-2)' }}>
-              Web API Key *
-            </label>
+          <label htmlFor={apiKeyId} className="block text-[11px] font-medium" style={{ color: 'var(--ink-2)' }}>
+            Web API Key
+          </label>
+
+          <div className="relative flex items-center">
+            <input
+              id={apiKeyId}
+              name="webApiKey"
+              type={showKey ? 'text' : 'password'}
+              required
+              placeholder="Cole sua Web API Key"
+              value={webApiKey}
+              autoComplete="current-password"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              enterKeyHint="done"
+              aria-invalid={keyError ? 'true' : undefined}
+              aria-describedby={statusMsgId}
+              onChange={(e) => {
+                setWebApiKey(e.target.value);
+                if (keyError) setKeyError(null);
+              }}
+              onBlur={() => {
+                if (keyTouched || webApiKey.length > 0) {
+                  setKeyTouched(true);
+                  setKeyError(checkApiKey(webApiKey));
+                }
+              }}
+              className="rh-input mono pr-[72px]"
+            />
             <button
               type="button"
               aria-pressed={showKey}
               onClick={() => setShowKey((prev) => !prev)}
-              className="text-[11px] px-1.5 py-0.5 rounded cursor-pointer"
-              style={{ color: 'var(--ink-2)', background: 'rgba(255,255,255,0.06)' }}
+              className="rh-btn-secondary rh-btn-compact absolute right-1.5"
             >
               {showKey ? 'Ocultar' : 'Mostrar'}
             </button>
           </div>
 
-          <input
-            id={apiKeyId}
-            name="webApiKey"
-            type={showKey ? 'text' : 'password'}
-            required
-            value={webApiKey}
-            autoComplete="current-password"
-            autoCorrect="off"
-            autoCapitalize="none"
-            spellCheck={false}
-            enterKeyHint="done"
-            aria-invalid={keyError ? 'true' : undefined}
-            aria-describedby={statusMsgId}
-            onChange={(e) => {
-              setWebApiKey(e.target.value);
-              if (keyError) setKeyError(null);
-            }}
-            onBlur={() => {
-              if (keyTouched || webApiKey.length > 0) {
-                setKeyTouched(true);
-                setKeyError(checkApiKey(webApiKey));
-              }
-            }}
-            className="rh-input mono"
-          />
-          <p id={statusMsgId} className="text-[10px]" style={{ color: 'var(--ink-3)' }}>
-            Disponível em retroachievements.org/settings (criptografada localmente).
+          <p id={statusMsgId} className="text-[10px] leading-snug" style={{ color: 'var(--ink-3)' }}>
+            Disponível em retroachievements.org/settings — armazenada com criptografia local.
           </p>
           {keyError && (
             <p className="text-[11px]" style={{ color: 'var(--amber)' }}>
@@ -302,86 +369,43 @@ export function AccountSetupForm({
           )}
         </div>
 
-        {/* Live Status Announcement */}
-        <div role="status" aria-live="polite" className="min-h-[14px]">
-          {statusMessage && (
-            <p className="text-[11px]" style={{ color: 'var(--ink-2)' }}>
-              {statusMessage}
-            </p>
-          )}
-        </div>
+        {/* Status ao vivo */}
+        {statusMessage && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="px-2.5 py-1.5 rounded-lg text-[11px]"
+            style={{
+              background: 'rgba(255, 255, 255, 0.05)',
+              color: 'var(--ink-2)',
+              border: '1px solid var(--line)',
+            }}
+          >
+            {statusMessage}
+          </div>
+        )}
 
-        <div className="flex items-center justify-between gap-2 pt-0.5">
+        {/* Ações do formulário */}
+        <div className="flex items-center gap-2 pt-1">
           <button
             type="submit"
             disabled={submitting}
-            className="px-3 py-1.5 rounded-lg font-semibold text-xs cursor-pointer"
-            style={{
-              background: 'var(--accent)',
-              color: '#101816',
-              opacity: submitting ? 0.65 : 1,
-            }}
+            className="rh-btn-primary flex-1"
           >
             {submitting ? 'Conectando...' : 'Salvar e conectar'}
           </button>
 
-          <div className="flex items-center gap-1.5">
-            {account.connected && (
-              <button
-                type="button"
-                onClick={() => void onDisconnect()}
-                className="px-2.5 py-1.5 rounded-lg text-[11px] cursor-pointer"
-                style={{ background: 'rgba(255,255,255,0.06)', color: 'var(--ink-2)' }}
-              >
-                Desconectar
-              </button>
-            )}
+          {account.connected && (
             <button
               type="button"
-              onClick={onCloseSettings}
-              className="px-2.5 py-1.5 rounded-lg text-[11px] cursor-pointer"
-              style={{ background: 'rgba(255,255,255,0.06)', color: 'var(--ink-2)' }}
+              onClick={() => void onDisconnect()}
+              className="rh-btn-secondary shrink-0"
             >
-              Voltar
+              Desconectar
             </button>
-          </div>
+          )}
         </div>
       </form>
-
-      {/* One-Click .exe Generator / Updater Card */}
-      <div
-        className="p-3 rounded-lg border space-y-2"
-        style={{ background: 'var(--row)', borderColor: 'var(--line)' }}
-      >
-        <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <h3 className="font-semibold text-xs">Gerador de Executável (.exe)</h3>
-            <p className="text-[11px] leading-snug mt-0.5" style={{ color: 'var(--ink-2)' }}>
-              Lê os arquivos atuais e altera o .exe já criado (ou cria um novo se não existir).
-            </p>
-          </div>
-          <button
-            type="button"
-            disabled={launchingGenerator}
-            onClick={() => void handleLaunchGenerator()}
-            className="shrink-0 px-2.5 py-1.5 rounded-lg font-semibold text-[11px] cursor-pointer"
-            style={{
-              background: 'var(--accent-soft)',
-              color: 'var(--accent)',
-              border: '1px solid rgba(82, 224, 157, 0.28)',
-              opacity: launchingGenerator ? 0.65 : 1,
-            }}
-          >
-            {launchingGenerator ? 'Abrindo...' : 'Gerar / Atualizar .exe'}
-          </button>
-        </div>
-
-        {generatorMessage && (
-          <p className="text-[11px]" style={{ color: 'var(--ink-2)' }}>
-            {generatorMessage}
-          </p>
-        )}
-      </div>
     </div>
   );
 }

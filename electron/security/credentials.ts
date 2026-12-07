@@ -22,28 +22,31 @@ export function validateCredentialsInput(
   if (!USERNAME_PATTERN.test(username)) {
     return {
       valid: false,
-      error: 'Informe um usuário válido do RetroAchievements (2 a 40 caracteres, letras, números, _ ou -).',
+      error:
+        'Informe um usuário válido do RetroAchievements (2 a 40 caracteres, letras, números, _ ou -).',
     };
   }
 
   if (!API_KEY_PATTERN.test(webApiKey)) {
     return {
       valid: false,
-      error: 'A Web API Key deve conter entre 16 e 64 caracteres alfanuméricos (copie em Settings no site do RA).',
+      error:
+        'A Web API Key deve conter entre 16 e 64 caracteres alfanuméricos (copie em Settings no site do RA).',
     };
   }
 
   return { valid: true, username, webApiKey };
 }
 
-export function saveCredentials(
+export async function saveCredentials(
   db: LocalDatabase,
   username: string,
   webApiKey: string
-): void {
+): Promise<void> {
   db.setSetting(KEY_USERNAME, username);
 
-  if (safeStorage.isEncryptionAvailable()) {
+  const canEncrypt = await safeStorage.isAsyncEncryptionAvailable();
+  if (canEncrypt) {
     const encrypted = safeStorage.encryptString(webApiKey).toString('base64');
     db.setSetting(KEY_API_SECRET, `dpapi:${encrypted}`);
   } else {
@@ -52,7 +55,7 @@ export function saveCredentials(
   }
 }
 
-export function loadCredentials(db: LocalDatabase): StoredCredentials | null {
+export async function loadCredentials(db: LocalDatabase): Promise<StoredCredentials | null> {
   const username = db.getSetting(KEY_USERNAME);
   const storedSecret = db.getSetting(KEY_API_SECRET);
 
@@ -62,12 +65,16 @@ export function loadCredentials(db: LocalDatabase): StoredCredentials | null {
 
   try {
     if (storedSecret.startsWith('dpapi:')) {
-      if (!safeStorage.isEncryptionAvailable()) {
+      const canDecrypt = await safeStorage.isAsyncEncryptionAvailable();
+      if (!canDecrypt) {
         return null;
       }
       const buf = Buffer.from(storedSecret.slice('dpapi:'.length), 'base64');
-      const webApiKey = safeStorage.decryptString(buf);
-      return { username, webApiKey };
+      let decrypted = await safeStorage.decryptStringAsync(buf);
+      if (decrypted.shouldReEncrypt) {
+        decrypted = await safeStorage.decryptStringAsync(buf);
+      }
+      return { username, webApiKey: decrypted.result };
     }
 
     if (storedSecret.startsWith('b64:')) {
