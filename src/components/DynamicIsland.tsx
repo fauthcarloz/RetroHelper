@@ -645,7 +645,6 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
             onPointerUp={finishDragGesture}
             onPointerCancel={finishDragGesture}
             onLostPointerCapture={finishDragGesture}
-            title="Arraste horizontalmente, para outro monitor ou para o topo/base"
             className={`grid grid-cols-[1fr_auto_1fr] items-center gap-2 px-3.5 h-10 shrink-0 select-none ${
               isDragging ? 'cursor-grabbing' : 'cursor-grab'
             }`}
@@ -674,7 +673,6 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
               <button
                 type="button"
                 onClick={() => setSettingsOpen((prev) => !prev)}
-                title="Configurações"
                 aria-label="Configurações"
                 aria-pressed={settingsOpen}
                 className="w-7 h-7 rounded-lg flex items-center justify-center cursor-pointer transition-opacity hover:opacity-80"

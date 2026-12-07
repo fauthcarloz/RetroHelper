@@ -97,6 +97,15 @@ export class RetroHelperCoordinator {
 
   private pollTimer: NodeJS.Timeout | null = null;
   private lastFeedFetchAt = 0;
+  private lastSummaryFullFetchAt = 0;
+  private lastCachePersistAt = 0;
+  private cachedGameProgress: {
+    gameId: number;
+    data: Awaited<ReturnType<typeof getGameInfoAndUserProgress>>;
+    fetchedAt: number;
+    lastAchievedCount: number;
+    lastAchievedHardcoreCount: number;
+  } | null = null;
   private syncInFlight = false;
 
   constructor(options: {
@@ -276,6 +285,9 @@ export class RetroHelperCoordinator {
     this.liveFavorites = [];
     this.liveNews = [];
     this.lastFeedFetchAt = 0;
+    this.lastSummaryFullFetchAt = 0;
+    this.lastCachePersistAt = 0;
+    this.cachedGameProgress = null;
     this.lastSyncAt = null;
     this.syncError = null;
     this.activityTracker.reset();
@@ -286,6 +298,8 @@ export class RetroHelperCoordinator {
 
   public async syncNow(): Promise<RetroHelperSnapshot> {
     this.lastFeedFetchAt = 0;
+    this.lastSummaryFullFetchAt = 0;
+    this.cachedGameProgress = null;
     await this.syncLiveAccount();
     const snap = this.getSnapshot();
     this.onSnapshotChange(snap);
@@ -454,7 +468,7 @@ export class RetroHelperCoordinator {
       await this.syncLiveAccount();
       const isFast = Boolean(this.emulatorInfo) || this.liveConfirmedPlaying;
       const nextDelay =
-        isFast && this.cachedCreds && !this.forceDemoMode ? 10_000 : 45_000;
+        isFast && this.cachedCreds && !this.forceDemoMode ? 5_000 : 45_000;
       this.scheduleNextPoll(nextDelay);
     }, delayMs);
   }
@@ -472,11 +486,21 @@ export class RetroHelperCoordinator {
         webApiKey: creds.webApiKey,
       });
 
+      const now = Date.now();
+      const isLeanFastTick =
+        (Boolean(this.emulatorInfo) || this.liveConfirmedPlaying) &&
+        this.cachedGameProgress !== null &&
+        now - this.lastSummaryFullFetchAt < 60_000;
+
       const summary = await getUserSummary(auth, {
         username: creds.username,
-        recentGamesCount: 10,
-        recentAchievementsCount: 8,
+        recentGamesCount: isLeanFastTick ? 1 : 10,
+        recentAchievementsCount: isLeanFastTick ? 0 : 8,
       });
+
+      if (!isLeanFastTick) {
+        this.lastSummaryFullFetchAt = now;
+      }
 
       const sessionState = this.activityTracker.evaluateSession(summary, this.emulatorInfo);
       const isPlayingNow = sessionState.isPlaying;
@@ -485,17 +509,46 @@ export class RetroHelperCoordinator {
 
       this.liveLastGame = this.extractLastPlayedGame(summary);
       this.liveProfile = this.extractUserProfile(creds.username, summary);
-      this.liveRecentAchievements = this.extractRecentAchievements(summary);
+      if (!isLeanFastTick) {
+        this.liveRecentAchievements = this.extractRecentAchievements(summary);
+      }
       if (this.liveIncompleteGames.length === 0) {
         this.liveIncompleteGames = this.extractIncompleteGames(summary);
       }
 
-      const targetGameId = summary.lastGameId || summary.recentlyPlayed?.[0]?.gameId;
+      const recent0 = summary.recentlyPlayed?.[0];
+      const targetGameId = Number(summary.lastGameId || recent0?.gameId || 0);
+      let gameProgressChanged = false;
+
       if (targetGameId && isPlayingNow) {
-        const gameProgress = await getGameInfoAndUserProgress(auth, {
-          gameId: targetGameId,
-          username: creds.username,
-        });
+        const award = summary.awarded?.[String(targetGameId) as `${number}`];
+        const recentAchieved = Number(award?.numAchieved ?? -1);
+        const recentAchievedHc = Number(award?.numAchievedHardcore ?? -1);
+        const canReuseGameProgress =
+          this.cachedGameProgress !== null &&
+          this.cachedGameProgress.gameId === targetGameId &&
+          now - this.cachedGameProgress.fetchedAt < 60_000 &&
+          recentAchieved >= 0 &&
+          recentAchieved === this.cachedGameProgress.lastAchievedCount &&
+          recentAchievedHc === this.cachedGameProgress.lastAchievedHardcoreCount;
+
+        const gameProgress = canReuseGameProgress
+          ? this.cachedGameProgress!.data
+          : await getGameInfoAndUserProgress(auth, {
+              gameId: targetGameId,
+              username: creds.username,
+            });
+
+        if (!canReuseGameProgress) {
+          gameProgressChanged = true;
+          this.cachedGameProgress = {
+            gameId: targetGameId,
+            data: gameProgress,
+            fetchedAt: now,
+            lastAchievedCount: recentAchieved,
+            lastAchievedHardcoreCount: recentAchievedHc,
+          };
+        }
 
         this.liveActiveGame = this.activityTracker.processGameProgress(
           gameProgress,
@@ -515,18 +568,22 @@ export class RetroHelperCoordinator {
         );
       } else {
         this.liveActiveGame = null;
+        this.cachedGameProgress = null;
         this.activityTracker.syncPlaySession(null, null);
       }
 
       // Refresh news, awards & Want to Play list every 15 minutes
-      if (Date.now() - this.lastFeedFetchAt > 15 * 60 * 1000) {
+      if (now - this.lastFeedFetchAt > 15 * 60 * 1000) {
         await this.refreshFeeds(auth, creds.username, summary);
-        this.lastFeedFetchAt = Date.now();
+        this.lastFeedFetchAt = now;
       }
 
-      this.lastSyncAt = Date.now();
+      this.lastSyncAt = now;
       this.syncError = null;
-      this.persistCache(creds.username);
+      if (gameProgressChanged || !isLeanFastTick || now - this.lastCachePersistAt >= 30_000) {
+        this.persistCache(creds.username);
+        this.lastCachePersistAt = now;
+      }
       this.broadcastSnapshot();
     } catch (err) {
       this.syncError = this.sanitizeApiError(err);

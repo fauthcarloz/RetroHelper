@@ -1,0 +1,84 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  RaActivityTracker,
+  findAreaMatch,
+  normalizeAreaText,
+} from '../dist-electron/electron/services/raActivityTracker.js';
+
+function makeTarget(title, description) {
+  return `${normalizeAreaText(title)} ${normalizeAreaText(description)}`;
+}
+
+test('matches short 4-letter area names like Town, Cave, Keep without substring noise', () => {
+  assert.ok(findAreaMatch('Exploring Town Square', makeTarget('Town Secret', 'Find the chest in Town')));
+  assert.ok(findAreaMatch('In Dark Cave - HP 100', makeTarget('Bat Hunter', 'Defeat the boss inside the Cave')));
+  assert.equal(findAreaMatch('In Grand Hall', makeTarget('Persistence', 'You shall not pass')), null);
+  assert.equal(findAreaMatch('Gold Mine B1', makeTarget('Decision', 'Determine your fate')), null);
+});
+
+test('matches stage/world codes like World 3-2, Stage 4, and B2F', () => {
+  assert.ok(findAreaMatch('World 3-2 · Mario', makeTarget('Secret Pipe', 'Find the warp in World 3-2')));
+  assert.ok(findAreaMatch('Stage 4 | Score 12000', makeTarget('No Damage', 'Clear Stage 4 without taking damage')));
+  assert.ok(findAreaMatch('Dungeon B2F · HP 40/40', makeTarget('Hidden Key', 'Grab the key on B2F')));
+  assert.equal(findAreaMatch('Stage 1-1', makeTarget('Late Game', 'Clear Stage 11-1')), null);
+});
+
+test('expands common abbreviations like Mt. and St.', () => {
+  assert.ok(findAreaMatch('Mt. Moon · Lv 12', makeTarget('Moon Stone', 'Collect the Moon Stone in Mount Moon')));
+  assert.ok(findAreaMatch('St. Helena', makeTarget('Harbor', 'Visit Saint Helena')));
+});
+
+test('RaActivityTracker re-arms area alert after leaving area and returning', () => {
+  const events = [];
+  const seen = new Set();
+  const mockDb = {
+    isGameSeeded: () => true,
+    markGameSeeded: () => {},
+    getSeenAchievements: () => seen,
+    markAchievementSeen: (_g, id) => seen.add(id),
+    createPlaySession: () => 1,
+    updatePlaySession: () => {},
+  };
+
+  const tracker = new RaActivityTracker(mockDb, (ev) => events.push(ev));
+  const gameProgress = {
+    id: 101,
+    title: 'Test RPG',
+    consoleName: 'SNES',
+    imageIcon: '',
+    numAchievements: 1,
+    numDistinctPlayersCasual: 100,
+    numDistinctPlayersHardcore: 100,
+    achievements: {
+      1: {
+        id: 1,
+        title: 'Clock Tower Secret',
+        description: 'Open the chest in the Clock Tower before fighting the boss',
+        points: 10,
+        badgeName: '00001',
+        type: 'missable',
+        displayOrder: 1,
+        numAwardedHardcore: 25,
+      },
+    },
+  };
+  const meta = { emulatorName: 'RetroArch', isRemoteSession: false, sessionMinutes: 5 };
+
+  // Enter Clock Tower -> emits 1 alert
+  tracker.processGameProgress(gameProgress, 'Clock Tower · Lv 10', true, meta);
+  assert.equal(events.length, 1);
+  assert.equal(events[0].kind, 'missable');
+
+  // Stay in Clock Tower -> no duplicate alert
+  tracker.processGameProgress(gameProgress, 'Clock Tower · Lv 11', true, meta);
+  assert.equal(events.length, 1);
+
+  // Leave to Town for 2 ticks -> re-arms
+  tracker.processGameProgress(gameProgress, 'Town Square · Lv 11', true, meta);
+  tracker.processGameProgress(gameProgress, 'Town Shop · Lv 11', true, meta);
+
+  // Return to Clock Tower -> alerts again
+  tracker.processGameProgress(gameProgress, 'Clock Tower · Lv 12', true, meta);
+  assert.equal(events.length, 2);
+});

@@ -12,6 +12,121 @@ import { DEMO_SOTN_COVER, parseRaTimestamp, RA_MEDIA_BASE } from './raNewsServic
 const SESSION_ACTIVITY_TIMEOUT_MS = 10 * 60 * 1000;
 const MIN_PERSISTED_SESSION_MINUTES = 2;
 
+const AREA_STOP_WORDS = new Set([
+  'playing',
+  'jogando',
+  'stage',
+  'level',
+  'chapter',
+  'capitulo',
+  'world',
+  'mundo',
+  'zone',
+  'area',
+  'act',
+  'floor',
+  'room',
+  'map',
+  'mission',
+  'quest',
+  'mode',
+  'modo',
+  'hardcore',
+  'casual',
+  'softcore',
+  'score',
+  'points',
+  'pontos',
+  'time',
+  'tempo',
+  'sessao',
+  'ativa',
+  'retroachievements',
+  'with',
+  'from',
+  'into',
+  'that',
+  'this',
+  'near',
+  'inside',
+  'outside',
+  'para',
+  'com',
+  'sem',
+  'por',
+  'dos',
+  'das',
+  'nos',
+  'nas',
+  'the',
+  'and',
+]);
+
+export function normalizeAreaText(str: string): string {
+  return str
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\bmt\.?\s+/g, 'mount ')
+    .replace(/\bst\.?\s+/g, 'saint ')
+    .replace(/\bft\.?\s+/g, 'fort ')
+    .replace(/\bpt\.?\s+/g, 'part ')
+    .replace(/\bch\.?\s+/g, 'chapter ')
+    .replace(/\bep\.?\s+/g, 'episode ');
+}
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export function findAreaMatch(
+  richPresence: string | undefined,
+  normalizedTarget: string
+): string | null {
+  if (!richPresence) return null;
+
+  const rpNorm = normalizeAreaText(richPresence);
+
+  // 1. Full segments split by common Rich Presence delimiters (preserving "World 1-1", "Mt. Moon")
+  const segments = rpNorm
+    .split(/[·|/:()[\],]+|\s+-\s+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 3 && !/^(lv|lvl|hp|mp|exp)\b/.test(s) && !/^\d+$/.test(s));
+
+  for (const seg of segments) {
+    if (!AREA_STOP_WORDS.has(seg) && normalizedTarget.includes(seg)) {
+      return seg;
+    }
+  }
+
+  // 2. Explicit stage/floor/world/act phrases and numeric stage codes (e.g. "stage 4", "world 3-2", "1-1", "b2f")
+  const codeMatches = rpNorm.match(
+    /\b(?:(?:stage|level|world|zone|area|act|chapter|capitulo|floor|room|map|mission|quest)\s+[a-z0-9-]+|\d+-\d+|[bf]\d+[bf]?|\d+[f])\b/g
+  );
+  if (codeMatches) {
+    for (const code of codeMatches) {
+      const re = new RegExp(`\\b${escapeRegex(code)}\\b`);
+      if (re.test(normalizedTarget)) {
+        return code;
+      }
+    }
+  }
+
+  // 3. Individual meaningful words (>= 4 chars, prefix-boundary match so plurals/inflections work without substring noise)
+  const words = rpNorm
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length >= 4 && !AREA_STOP_WORDS.has(w) && !/^(lv|lvl|hp|mp|exp)\d*$/.test(w));
+
+  for (const word of words) {
+    const re = new RegExp(`\\b${escapeRegex(word)}`);
+    if (re.test(normalizedTarget)) {
+      return word;
+    }
+  }
+
+  return null;
+}
+
 interface ActiveSessionRecord {
   dbSessionId: number | null;
   gameId: number;
@@ -28,6 +143,17 @@ export class RaActivityTracker {
   private readonly onEventEmit: (event: IslandEventPayload) => void;
 
   private alertedAreaKeys = new Set<string>();
+  private areaAbsenceTicks = new Map<string, number>();
+  private normalizedTargetCache = new Map<number, { count: number; targets: Map<number, string> }>();
+  private lastProcessedRef: {
+    gameProgress: unknown;
+    richPresenceMsg: string | undefined;
+    isPlayingNow: boolean;
+    emulatorName: string;
+    isRemoteSession: boolean;
+    sessionMinutes: number;
+    result: ActiveGameState;
+  } | null = null;
   private activeSession: ActiveSessionRecord | null = null;
 
   // Hybrid session confirmation (local emulator + remote devices)
@@ -44,6 +170,9 @@ export class RaActivityTracker {
 
   public reset(): void {
     this.alertedAreaKeys.clear();
+    this.areaAbsenceTicks.clear();
+    this.normalizedTargetCache.clear();
+    this.lastProcessedRef = null;
     this.activeSession = null;
     this.lastObservedGameId = null;
     this.lastObservedRichPresence = null;
@@ -54,6 +183,7 @@ export class RaActivityTracker {
 
   public clearAreaAlerts(): void {
     this.alertedAreaKeys.clear();
+    this.areaAbsenceTicks.clear();
   }
 
   public evaluateSession(
@@ -181,82 +311,21 @@ export class RaActivityTracker {
     this.flushActiveSessionToDb(this.activeSession, now);
   }
 
-  private matchAchievementToArea(
-    richPresence: string | undefined,
-    title: string,
-    description: string
-  ): string | null {
-    if (!richPresence) return null;
-
-    const normalize = (str: string) =>
-      str
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .toLowerCase();
-
-    const rpNorm = normalize(richPresence);
-    const targetNorm = `${normalize(title)} ${normalize(description)}`;
-
-    const stopWords = new Set([
-      'playing',
-      'jogando',
-      'stage',
-      'level',
-      'chapter',
-      'capitulo',
-      'world',
-      'mundo',
-      'zone',
-      'area',
-      'mode',
-      'modo',
-      'hardcore',
-      'casual',
-      'score',
-      'points',
-      'pontos',
-      'time',
-      'tempo',
-      'sessao',
-      'ativa',
-      'retroachievements',
-      'with',
-      'from',
-      'into',
-      'that',
-      'this',
-      'para',
-      'com',
-      'sem',
-      'por',
-      'dos',
-      'das',
-      'nos',
-      'nas',
-    ]);
-
-    const segments = rpNorm
-      .split(/[·|\-/:()[\],]+/)
-      .map((s) => s.trim())
-      .filter((s) => s.length >= 5 && !/^(lv|lvl|hp|mp|exp)\b/.test(s) && !/^\d+$/.test(s));
-
-    for (const seg of segments) {
-      if (!stopWords.has(seg) && targetNorm.includes(seg)) {
-        return seg;
-      }
+  private getNormalizedTarget(
+    gameId: number,
+    rawAchievements: Array<{ id?: number | string; title?: string; description?: string }>
+  ): Map<number, string> {
+    const cached = this.normalizedTargetCache.get(gameId);
+    if (cached && cached.count === rawAchievements.length) {
+      return cached.targets;
     }
-
-    const words = rpNorm
-      .split(/[^a-z0-9]+/)
-      .filter((w) => w.length >= 5 && !stopWords.has(w) && !/^(lv|lvl|hp|mp)\d+$/.test(w));
-
-    for (const word of words) {
-      if (targetNorm.includes(word)) {
-        return word;
-      }
+    const targets = new Map<number, string>();
+    for (const ach of rawAchievements) {
+      const id = Number(ach.id);
+      targets.set(id, `${normalizeAreaText(ach.title ?? '')} ${normalizeAreaText(ach.description ?? '')}`);
     }
-
-    return null;
+    this.normalizedTargetCache.set(gameId, { count: rawAchievements.length, targets });
+    return targets;
   }
 
   public processGameProgress(
@@ -269,8 +338,21 @@ export class RaActivityTracker {
       sessionMinutes: number;
     }
   ): ActiveGameState {
+    if (
+      this.lastProcessedRef &&
+      this.lastProcessedRef.gameProgress === gameProgress &&
+      this.lastProcessedRef.richPresenceMsg === richPresenceMsg &&
+      this.lastProcessedRef.isPlayingNow === isPlayingNow &&
+      this.lastProcessedRef.emulatorName === sessionMeta.emulatorName &&
+      this.lastProcessedRef.isRemoteSession === sessionMeta.isRemoteSession &&
+      this.lastProcessedRef.sessionMinutes === sessionMeta.sessionMinutes
+    ) {
+      return this.lastProcessedRef.result;
+    }
+
     const gameId = Number(gameProgress.id);
     const rawAchievements = Object.values(gameProgress.achievements ?? {});
+    const normalizedTargets = this.getNormalizedTarget(gameId, rawAchievements);
     const totalAchievements = Number(gameProgress.numAchievements) || rawAchievements.length;
     const totalPlayers = Math.max(
       1,
@@ -342,11 +424,8 @@ export class RaActivityTracker {
 
           if (isMissable) {
             missablesRemaining += 1;
-            const areaToken = this.matchAchievementToArea(
-              richPresenceMsg,
-              ach.title,
-              ach.description
-            );
+            const normalizedTarget = normalizedTargets.get(id) ?? '';
+            const areaToken = findAreaMatch(richPresenceMsg, normalizedTarget);
             if (areaToken) {
               matchesArea = true;
               areaMissablesCount += 1;
@@ -395,11 +474,15 @@ export class RaActivityTracker {
         return 0;
       });
 
+    const currentAreaKeys = new Set<string>();
+
     if (isPlayingNow && areaMissablesCount > 0) {
       const areaMissables = unearnedSorted.filter((a) => a.isMissable && a.matchesArea);
 
       for (const targetMissable of areaMissables) {
         const alertKey = `${gameId}:area:${targetMissable.id}`;
+        currentAreaKeys.add(alertKey);
+        this.areaAbsenceTicks.delete(alertKey);
         if (!this.alertedAreaKeys.has(alertKey)) {
           this.alertedAreaKeys.add(alertKey);
           this.onEventEmit({
@@ -415,12 +498,26 @@ export class RaActivityTracker {
       }
     }
 
+    if (isPlayingNow && richPresenceMsg && richPresenceMsg.trim().length > 0) {
+      for (const key of this.alertedAreaKeys) {
+        if (!currentAreaKeys.has(key)) {
+          const misses = (this.areaAbsenceTicks.get(key) ?? 0) + 1;
+          if (misses >= 2) {
+            this.alertedAreaKeys.delete(key);
+            this.areaAbsenceTicks.delete(key);
+          } else {
+            this.areaAbsenceTicks.set(key, misses);
+          }
+        }
+      }
+    }
+
     const masteryPct =
       totalAchievements > 0 ? Math.round((earnedHardcore / totalAchievements) * 100) : 0;
     const pointsPct =
       pointsTotal > 0 ? Math.round((pointsEarned / pointsTotal) * 100) : 0;
 
-    return {
+    const result: ActiveGameState = {
       gameId,
       title: gameProgress.title,
       consoleName: gameProgress.consoleName,
@@ -441,5 +538,17 @@ export class RaActivityTracker {
       areaMissablesCount,
       nextAchievements: unearnedSorted,
     };
+
+    this.lastProcessedRef = {
+      gameProgress,
+      richPresenceMsg,
+      isPlayingNow,
+      emulatorName: sessionMeta.emulatorName,
+      isRemoteSession: sessionMeta.isRemoteSession,
+      sessionMinutes: sessionMeta.sessionMinutes,
+      result,
+    };
+
+    return result;
   }
 }

@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { RetroHelperSnapshot } from '../shared/types';
 import { GameIcon } from './GameIcon';
 import { TrophyIcon } from './TrophyIcon';
@@ -27,6 +28,56 @@ function truncateDescription(
   return { text: `${slice}...`, truncated: true };
 }
 
+interface HoveredAwardState {
+  title: string;
+  anchorCenterX: number;
+  anchorTop: number;
+  anchorBottom: number;
+  boundsLeft: number;
+  boundsRight: number;
+}
+
+function BadgeTooltip({ award }: { award: HoveredAwardState }) {
+  const tipRef = useRef<HTMLDivElement | null>(null);
+  const [pos, setPos] = useState<{ left: number; top: number }>({
+    left: award.anchorCenterX,
+    top: award.anchorTop - 6,
+  });
+
+  useLayoutEffect(() => {
+    const el = tipRef.current;
+    if (!el) return;
+    const tipWidth = el.offsetWidth;
+    const tipHeight = el.offsetHeight;
+    const margin = 8;
+
+    const minLeft = award.boundsLeft + margin;
+    const maxLeft = Math.max(minLeft, award.boundsRight - tipWidth - margin);
+    const idealLeft = award.anchorCenterX - tipWidth / 2;
+    const clampedLeft = Math.min(Math.max(idealLeft, minLeft), maxLeft);
+
+    const aboveTop = award.anchorTop - tipHeight - 6;
+    const top = aboveTop < 6 ? award.anchorBottom + 6 : aboveTop;
+
+    setPos({ left: clampedLeft, top });
+  }, [award]);
+
+  return createPortal(
+    <div
+      ref={tipRef}
+      role="tooltip"
+      className="rh-badge-tooltip"
+      style={{
+        left: pos.left,
+        top: pos.top,
+      }}
+    >
+      {award.title}
+    </div>,
+    document.body
+  );
+}
+
 interface ProfileTabProps {
   snapshot: RetroHelperSnapshot;
   pinnedSet: Set<number>;
@@ -46,6 +97,7 @@ export function ProfileTab({
   const [incConsole, setIncConsole] = useState('ALL');
   const [expandedRecentKey, setExpandedRecentKey] = useState<string | null>(null);
   const [expandedIncompleteId, setExpandedIncompleteId] = useState<number | null>(null);
+  const [hoveredAward, setHoveredAward] = useState<HoveredAwardState | null>(null);
 
   const lastGamePct = snapshot.lastGame
     ? Math.min(100, Math.max(0, Number(snapshot.lastGame.masteryPct) || 0))
@@ -138,7 +190,7 @@ export function ProfileTab({
               type="button"
               data-awards-toggle="true"
               onClick={onToggleAwards}
-              title="Ver todas as badges do perfil"
+              aria-label="Ver todas as badges do perfil"
               aria-expanded={awardsOpen}
               className="inline-flex items-center gap-1 px-1 py-1 text-[11px] font-medium cursor-pointer shrink-0 hover:opacity-85"
               style={{
@@ -184,29 +236,54 @@ export function ProfileTab({
                   Nenhuma badge visível ainda.
                 </p>
               ) : (
-                <div className="rh-awards-scroll grid grid-cols-4 gap-2.5 max-h-[220px] overflow-y-auto pr-1">
-                  {snapshot.profile.awards.map((aw) => (
-                    <button
-                      key={aw.id}
-                      type="button"
-                      onClick={() => aw.url && window.retroHelper?.openExternalUrl(aw.url)}
-                      title={`${aw.title} (${aw.awardType})`}
-                      className="flex flex-col items-center gap-1 p-1 cursor-pointer hover:opacity-85"
-                    >
-                      <img
-                        src={aw.iconUrl}
-                        alt={aw.title}
-                        width={36}
-                        height={36}
-                        className="w-9 h-9 rounded object-cover"
-                      />
-                      <span className="text-[10px] leading-tight truncate w-full text-center">
-                        {aw.title}
-                      </span>
-                    </button>
-                  ))}
+                <div
+                  className="rh-awards-scroll grid grid-cols-4 gap-2.5 max-h-[220px] overflow-y-auto pr-1"
+                  onScroll={() => setHoveredAward(null)}
+                >
+                  {snapshot.profile.awards.map((aw) => {
+                    const showTooltip = (el: HTMLElement) => {
+                      const rect = el.getBoundingClientRect();
+                      const islandEl = el.closest('.dynamic-island');
+                      const bounds = islandEl?.getBoundingClientRect();
+                      setHoveredAward({
+                        title: aw.title,
+                        anchorCenterX: rect.left + rect.width / 2,
+                        anchorTop: rect.top,
+                        anchorBottom: rect.bottom,
+                        boundsLeft: bounds ? bounds.left : 0,
+                        boundsRight: bounds ? bounds.right : window.innerWidth,
+                      });
+                    };
+
+                    return (
+                      <button
+                        key={aw.id}
+                        type="button"
+                        onClick={() => aw.url && window.retroHelper?.openExternalUrl(aw.url)}
+                        onMouseEnter={(e) => showTooltip(e.currentTarget)}
+                        onMouseLeave={() => setHoveredAward(null)}
+                        onFocus={(e) => showTooltip(e.currentTarget)}
+                        onBlur={() => setHoveredAward(null)}
+                        aria-label={aw.title}
+                        className="flex flex-col items-center gap-1 p-1 cursor-pointer hover:opacity-85"
+                      >
+                        <img
+                          src={aw.iconUrl}
+                          alt={aw.title}
+                          width={36}
+                          height={36}
+                          className="w-9 h-9 rounded object-cover"
+                        />
+                        <span className="text-[10px] leading-tight truncate w-full text-center">
+                          {aw.title}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               )}
+
+              {hoveredAward && <BadgeTooltip award={hoveredAward} />}
             </div>
           )}
         </section>
@@ -420,7 +497,6 @@ export function ProfileTab({
                         <button
                           type="button"
                           onClick={() => window.retroHelper?.openExternalUrl(ach.url!)}
-                          title="Ver conquista completa no RetroAchievements"
                           aria-label="Ver conquista completa no RetroAchievements"
                           className="shrink-0 w-5 h-5 rounded flex items-center justify-center text-[11px] font-medium cursor-pointer hover:opacity-80"
                           style={{ color: 'var(--accent)' }}
@@ -535,7 +611,6 @@ export function ProfileTab({
                       <button
                         type="button"
                         onClick={() => onTogglePinGame(inc.gameId)}
-                        title={isPinned ? 'Desafixar jogo' : 'Fixar no topo'}
                         aria-label={isPinned ? 'Desafixar jogo' : 'Fixar no topo'}
                         className={`rh-btn-icon shrink-0 ${isPinned ? 'is-active' : ''}`}
                       >

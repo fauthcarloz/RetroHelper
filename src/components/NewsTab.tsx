@@ -102,7 +102,6 @@ export function NewsTab({
                 type="button"
                 onClick={onSyncNow}
                 disabled={syncing}
-                title="Atualizar novidades"
                 aria-label="Atualizar novidades"
                 className="rh-btn-icon"
               >

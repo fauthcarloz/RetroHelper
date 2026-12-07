@@ -222,7 +222,7 @@ export function InGameView({ game }: InGameViewProps) {
                     <span className="font-medium truncate flex-1">{ach.title}</span>
                     {ach.unlockedSoftcoreOnly && (
                       <span
-                        title="Já desbloqueada em Softcore — falta refazer em Hardcore para Mastery"
+                        aria-label="Já desbloqueada em Softcore — falta refazer em Hardcore para Mastery"
                         className="mono text-[9px] px-1 py-0.5 rounded shrink-0"
                         style={{
                           background: 'var(--row-hover)',

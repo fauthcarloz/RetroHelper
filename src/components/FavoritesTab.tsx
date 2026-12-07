@@ -270,7 +270,6 @@ export function FavoritesTab({
                         <button
                           type="button"
                           onClick={() => onTogglePinGame(fav.gameId)}
-                          title={isPinned ? 'Desafixar jogo' : 'Fixar no topo'}
                           aria-label={isPinned ? 'Desafixar jogo' : 'Fixar no topo'}
                           className={`rh-btn-icon shrink-0 ${isPinned ? 'is-active' : ''}`}
                         >
