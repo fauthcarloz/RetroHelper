@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { NewsItem } from '../shared/types';
-import { EmptyState } from './FilterBar';
+import { ConsoleSelectDropdown, EmptyState, SectionChevron, usePersistedOpen } from './FilterBar';
 import { GameIcon } from './GameIcon';
 
 interface NewsTabProps {
@@ -35,6 +35,10 @@ export function NewsTab({
   onSyncNow,
 }: NewsTabProps) {
   const [newSetsConsole, setNewSetsConsole] = useState('ALL');
+  const [officialOpen, setOfficialOpen] = usePersistedOpen('rh.sec.news.official', true);
+  const [newSetsOpen, setNewSetsOpen] = usePersistedOpen('rh.sec.news.newSets', true);
+  const [revisionsOpen, setRevisionsOpen] = usePersistedOpen('rh.sec.news.revisions', true);
+  const [wipOpen, setWipOpen] = usePersistedOpen('rh.sec.news.wip', true);
 
   const officialNews = useMemo(
     () => news.filter((n) => n.section === 'official'),
@@ -72,7 +76,7 @@ export function NewsTab({
     item.unread || highlightedIds.has(item.id);
 
   return (
-    <div className="p-3.5 space-y-4">
+    <div className="px-3.5 py-2.5">
       {syncError && (
         <div
           className="px-2.5 py-2 rounded-lg text-[11px]"
@@ -93,14 +97,27 @@ export function NewsTab({
       ) : (
         <>
           {/* SEÇÃO 1: NOTÍCIAS OFICIAIS */}
-          <section className="space-y-2" aria-label="Notícias oficiais">
-            <div className="flex items-center justify-between text-[11px]">
-              <span className="font-semibold" style={{ color: 'var(--ink)' }}>
-                Notícias oficiais
+          <details
+            open={officialOpen}
+            onToggle={(e) => setOfficialOpen(e.currentTarget.open)}
+            className="group pb-2"
+            aria-label="Notícias oficiais"
+          >
+            <summary className="list-none flex items-center justify-between text-[11px] cursor-pointer select-none">
+              <span
+                className="inline-flex items-center gap-1.5 font-semibold"
+                style={{ color: 'var(--ink)' }}
+              >
+                <SectionChevron />
+                <span>Notícias oficiais</span>
               </span>
               <button
                 type="button"
-                onClick={onSyncNow}
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onSyncNow();
+                }}
                 disabled={syncing}
                 aria-label="Atualizar novidades"
                 className="rh-btn-icon"
@@ -123,11 +140,11 @@ export function NewsTab({
                   <path d="M16 16h5v5" />
                 </svg>
               </button>
-            </div>
+            </summary>
 
             {officialNews.length === 0 ? (
               <p
-                className="text-[11px] leading-relaxed"
+                className="mt-2 text-[11px] leading-relaxed"
                 style={{ color: 'var(--ink-3)' }}
               >
                 {syncing
@@ -135,13 +152,13 @@ export function NewsTab({
                   : 'Nenhuma notícia oficial carregada no momento.'}
               </p>
             ) : (
-              <div>
+              <div className="mt-2">
                 {officialNews.map((item, idx) => (
                   <button
                     key={item.id}
                     type="button"
                     onClick={() => item.url && window.retroHelper?.openExternalUrl(item.url)}
-                    className="w-full py-2 text-left cursor-pointer hover:opacity-85 space-y-0.5"
+                    className="rh-list-row w-full -mx-1.5 px-1.5 py-2 text-left cursor-pointer space-y-0.5"
                     style={{
                       borderTop: idx > 0 ? '1px solid var(--line)' : undefined,
                     }}
@@ -170,67 +187,76 @@ export function NewsTab({
                 ))}
               </div>
             )}
-          </section>
+          </details>
 
           {/* SEÇÃO 2: SETS RECÉM-LANÇADOS (COM FILTRO DE CONSOLE) */}
-          <section
-            className="pt-3 border-t space-y-2"
+          <details
+            open={newSetsOpen}
+            onToggle={(e) => setNewSetsOpen(e.currentTarget.open)}
+            className="group py-2 border-t"
             style={{ borderColor: 'var(--line)' }}
             aria-label="Sets recém-lançados"
           >
-            <div className="flex items-center justify-between gap-2 text-[11px]">
-              <span className="font-semibold" style={{ color: 'var(--ink)' }}>
-                Sets recém-lançados
+            <summary className="list-none flex items-center justify-between gap-2 text-[11px] cursor-pointer select-none">
+              <span
+                className="inline-flex items-center gap-1.5 font-semibold"
+                style={{ color: 'var(--ink)' }}
+              >
+                <SectionChevron />
+                <span>Sets recém-lançados</span>
               </span>
 
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div
+                className="flex items-center gap-1.5 shrink-0"
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                }}
+              >
                 {newSetConsoles.length > 1 && (
-                  <select
-                    aria-label="Filtrar novos sets por console"
-                    value={activeConsoleFilter}
-                    onChange={(e) => setNewSetsConsole(e.target.value)}
-                    className="h-6 px-1.5 rounded-md text-[10px] cursor-pointer outline-none"
-                    style={{
-                      background: 'var(--surface-input)',
-                      color:
-                        activeConsoleFilter === 'ALL' ? 'var(--ink-2)' : 'var(--accent)',
-                      border: '1px solid var(--line)',
-                    }}
-                  >
-                    <option value="ALL">Todos ({newSets.length})</option>
-                    {newSetConsoles.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
+                  <ConsoleSelectDropdown
+                    consoles={newSetConsoles}
+                    selectedConsole={activeConsoleFilter}
+                    onConsoleChange={setNewSetsConsole}
+                    allLabel={`Todos (${newSets.length})`}
+                    defaultButtonLabel={`Consoles (${newSets.length})`}
+                    compact
+                    ariaLabel="Filtrar novos sets por console"
+                  />
                 )}
                 {newSetConsoles.length <= 1 && (
-                  <span className="mono text-[10px]" style={{ color: 'var(--accent)' }}>
+                  <span className="mono text-[10px]" style={{ color: 'var(--ink-2)' }}>
                     {newSets.length} novos
                   </span>
                 )}
               </div>
-            </div>
+            </summary>
 
             {filteredNewSets.length === 0 ? (
-              <p className="text-[11px]" style={{ color: 'var(--ink-3)' }}>
+              <p className="mt-2 text-[11px]" style={{ color: 'var(--ink-3)' }}>
                 {syncing
                   ? 'Carregando lançamentos recentes...'
                   : 'Nenhum lançamento recente disponível para este filtro.'}
               </p>
             ) : (
-              <div>
+              <div className="mt-2">
                 {filteredNewSets.map((item, idx) => (
                   <button
                     key={item.id}
                     type="button"
                     onClick={() => item.url && window.retroHelper?.openExternalUrl(item.url)}
-                    className="w-full flex items-center gap-2.5 py-2 text-left cursor-pointer hover:opacity-85"
+                    className="rh-list-row group/row relative overflow-hidden w-full flex items-center gap-2.5 -mx-1.5 px-1.5 py-2 text-left cursor-pointer"
                     style={{
                       borderTop: idx > 0 ? '1px solid var(--line)' : undefined,
                     }}
                   >
+                    {item.iconUrl && (
+                      <div
+                        aria-hidden="true"
+                        className="absolute inset-x-0 -bottom-2 h-8 bg-cover bg-center blur-xl opacity-0 group-hover/row:opacity-25 transition-opacity duration-200 pointer-events-none"
+                        style={{ backgroundImage: `url("${item.iconUrl}")` }}
+                      />
+                    )}
                     <GameIcon
                       src={item.iconUrl}
                       alt={item.title}
@@ -258,7 +284,7 @@ export function NewsTab({
                         {item.developer ? ` · por ${item.developer}` : ''}
                       </p>
                       {(item.achievementsCount || item.pointsTotal) && (
-                        <p className="mono text-[10px]" style={{ color: 'var(--accent)' }}>
+                        <p className="mono text-[10px]" style={{ color: 'var(--ink-2)' }}>
                           {item.achievementsCount
                             ? `${item.achievementsCount} conquistas`
                             : ''}
@@ -271,41 +297,54 @@ export function NewsTab({
                 ))}
               </div>
             )}
-          </section>
+          </details>
 
           {/* SEÇÃO 3: REVISÕES EM JOGOS QUE VOCÊ JÁ JOGOU / MASTERIZOU */}
-          <section
-            className="pt-3 border-t space-y-2"
+          <details
+            open={revisionsOpen}
+            onToggle={(e) => setRevisionsOpen(e.currentTarget.open)}
+            className="group py-2 border-t"
             style={{ borderColor: 'var(--line)' }}
             aria-label="Revisões nos seus jogos"
           >
-            <div className="flex items-center justify-between text-[11px]">
-              <span className="font-semibold" style={{ color: 'var(--ink)' }}>
-                Revisões nos seus jogos
+            <summary className="list-none flex items-center justify-between text-[11px] cursor-pointer select-none">
+              <span
+                className="inline-flex items-center gap-1.5 font-semibold"
+                style={{ color: 'var(--ink)' }}
+              >
+                <SectionChevron />
+                <span>Revisões nos seus jogos</span>
               </span>
-              <span className="mono text-[10px]" style={{ color: 'var(--amber)' }}>
+              <span className="mono text-[10px]" style={{ color: 'var(--ink-2)' }}>
                 {playedRevisions.length}
               </span>
-            </div>
+            </summary>
 
             {playedRevisions.length === 0 ? (
-              <p className="text-[11px]" style={{ color: 'var(--ink-3)' }}>
+              <p className="mt-2 text-[11px]" style={{ color: 'var(--ink-3)' }}>
                 {syncing
                   ? 'Verificando revisões nos jogos da sua conta...'
                   : 'Nenhum jogo que você já jogou teve revisão recente.'}
               </p>
             ) : (
-              <div>
+              <div className="mt-2">
                 {playedRevisions.map((item, idx) => (
                   <button
                     key={item.id}
                     type="button"
                     onClick={() => item.url && window.retroHelper?.openExternalUrl(item.url)}
-                    className="w-full flex items-center gap-2.5 py-2 text-left cursor-pointer hover:opacity-85"
+                    className="rh-list-row group/row relative overflow-hidden w-full flex items-center gap-2.5 -mx-1.5 px-1.5 py-2 text-left cursor-pointer"
                     style={{
                       borderTop: idx > 0 ? '1px solid var(--line)' : undefined,
                     }}
                   >
+                    {item.iconUrl && (
+                      <div
+                        aria-hidden="true"
+                        className="absolute inset-x-0 -bottom-2 h-8 bg-cover bg-center blur-xl opacity-0 group-hover/row:opacity-25 transition-opacity duration-200 pointer-events-none"
+                        style={{ backgroundImage: `url("${item.iconUrl}")` }}
+                      />
+                    )}
                     <GameIcon
                       src={item.iconUrl}
                       alt={item.title}
@@ -320,12 +359,23 @@ export function NewsTab({
                           <span className="text-xs font-medium truncate">{item.title}</span>
                         </div>
                         <span
-                          className="mono text-[10px] px-1.5 py-0.5 rounded shrink-0"
-                          style={{
-                            background: 'var(--amber-soft)',
-                            color: 'var(--amber)',
-                          }}
+                          className="mono inline-flex items-center gap-1 text-[10px] shrink-0"
+                          style={{ color: 'var(--amber)' }}
                         >
+                          <svg
+                            width={9}
+                            height={9}
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth={2.2}
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
+                          >
+                            <path d="M12 20h9" />
+                            <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                          </svg>
                           {item.tag}
                         </span>
                       </div>
@@ -344,41 +394,54 @@ export function NewsTab({
                 ))}
               </div>
             )}
-          </section>
+          </details>
 
           {/* SEÇÃO 4: FAVORITOS EM DESENVOLVIMENTO */}
-          <section
-            className="pt-3 border-t space-y-2"
+          <details
+            open={wipOpen}
+            onToggle={(e) => setWipOpen(e.currentTarget.open)}
+            className="group pt-2 border-t"
             style={{ borderColor: 'var(--line)' }}
             aria-label="Favoritos em desenvolvimento"
           >
-            <div className="flex items-center justify-between text-[11px]">
-              <span className="font-semibold" style={{ color: 'var(--ink)' }}>
-                Favoritos em desenvolvimento
+            <summary className="list-none flex items-center justify-between text-[11px] cursor-pointer select-none">
+              <span
+                className="inline-flex items-center gap-1.5 font-semibold"
+                style={{ color: 'var(--ink)' }}
+              >
+                <SectionChevron />
+                <span>Favoritos em desenvolvimento</span>
               </span>
-              <span className="mono text-[10px]" style={{ color: 'var(--amber)' }}>
+              <span className="mono text-[10px]" style={{ color: 'var(--ink-2)' }}>
                 {favoriteWip.length}
               </span>
-            </div>
+            </summary>
 
             {favoriteWip.length === 0 ? (
-              <p className="text-[11px]" style={{ color: 'var(--ink-3)' }}>
+              <p className="mt-2 text-[11px]" style={{ color: 'var(--ink-3)' }}>
                 {syncing
                   ? 'Verificando claims dos seus favoritos...'
                   : 'Nenhum jogo da sua lista Quero Jogar está com set em desenvolvimento no momento.'}
               </p>
             ) : (
-              <div>
+              <div className="mt-2">
                 {favoriteWip.map((item, idx) => (
                   <button
                     key={item.id}
                     type="button"
                     onClick={() => item.url && window.retroHelper?.openExternalUrl(item.url)}
-                    className="w-full flex items-center gap-2.5 py-2 text-left cursor-pointer hover:opacity-85"
+                    className="rh-list-row group/row relative overflow-hidden w-full flex items-center gap-2.5 -mx-1.5 px-1.5 py-2 text-left cursor-pointer"
                     style={{
                       borderTop: idx > 0 ? '1px solid var(--line)' : undefined,
                     }}
                   >
+                    {item.iconUrl && (
+                      <div
+                        aria-hidden="true"
+                        className="absolute inset-x-0 -bottom-2 h-8 bg-cover bg-center blur-xl opacity-0 group-hover/row:opacity-25 transition-opacity duration-200 pointer-events-none"
+                        style={{ backgroundImage: `url("${item.iconUrl}")` }}
+                      />
+                    )}
                     <GameIcon
                       src={item.iconUrl}
                       alt={item.title}
@@ -393,12 +456,22 @@ export function NewsTab({
                           <span className="text-xs font-medium truncate">{item.title}</span>
                         </div>
                         <span
-                          className="mono text-[10px] px-1.5 py-0.5 rounded shrink-0"
-                          style={{
-                            background: 'var(--amber-soft)',
-                            color: 'var(--amber)',
-                          }}
+                          className="mono inline-flex items-center gap-1 text-[10px] shrink-0"
+                          style={{ color: '#7dd3fc' }}
                         >
+                          <svg
+                            width={9}
+                            height={9}
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth={2.2}
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
+                          >
+                            <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
+                          </svg>
                           {item.tag}
                         </span>
                       </div>
@@ -420,7 +493,7 @@ export function NewsTab({
                 ))}
               </div>
             )}
-          </section>
+          </details>
         </>
       )}
     </div>

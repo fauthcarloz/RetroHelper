@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
 :root {
+  color-scheme: dark;
   interpolate-size: allow-keywords;
   --in-oklab: ;
 
@@ -160,7 +161,11 @@ body,
 }
 
 .dynamic-island.is-vertical-event.event-unlock {
-  border-color: rgba(255, 255, 255, 0.2);
+  border-color: color-mix(in srgb, var(--event-tier-color, rgba(255, 255, 255, 0.35)) 55%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--event-tier-color, rgba(255, 255, 255, 0.35)) 60%, transparent),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.32),
+    0 0 18px color-mix(in srgb, var(--event-tier-color, transparent) 22%, transparent);
 }
 
 .dynamic-island.is-vertical-event.event-missable {
@@ -168,10 +173,11 @@ body,
   border-color: var(--amber-line);
 }
 
-/* Click-Expanded Panel: Concrete dimensions for zero-jank morph + reliable scroll + NO outer shadow */
+/* Click-Expanded Panel: Adaptive height capped at 468px for zero-jank morph + reliable scroll */
 .dynamic-island.is-expanded {
   inline-size: 384px;
-  block-size: 468px;
+  block-size: var(--expanded-height, 468px);
+  max-block-size: 468px;
   border-radius: 18px;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.24),
@@ -271,11 +277,12 @@ body,
     visibility 0s linear 0.1s;
 }
 
-/* Layer 2: Expanded Panel Layer Choreography (Fixed 384x468 prevents text reflow during shell morph) */
+/* Layer 2: Expanded Panel Layer Choreography (Fixed 384px width, adaptive height up to 468px) */
 .island-panel-layer {
   position: absolute;
   inline-size: 384px;
-  block-size: 468px;
+  block-size: auto;
+  max-block-size: 468px;
   opacity: 0;
   scale: 0.96;
   visibility: hidden;
@@ -333,17 +340,19 @@ body,
     visibility 0s linear 0s;
 }
 
-/* Scrollable body inside expanded Dynamic Island */
+/* Scrollable body inside expanded Dynamic Island (invisible scrollbar prevents layout shift) */
 .island-scroll-area {
-  flex: 1 1 0%;
+  flex: 0 1 auto;
   min-block-size: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scrollbar-width: none;
 }
 
 .island-scroll-area::-webkit-scrollbar {
-  width: 5px;
-  height: 5px;
+  width: 0;
+  height: 0;
+  display: none;
 }
 
 .island-scroll-area::-webkit-scrollbar-button {
@@ -473,6 +482,50 @@ body,
 .mono {
   font-family: "Cascadia Code", "JetBrains Mono", ui-monospace, "Consolas", monospace;
   font-variant-numeric: tabular-nums;
+}
+
+/* Polished directional tab transition */
+@keyframes rh-tab-enter-right {
+  from {
+    opacity: 0;
+    transform: translateX(7px) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes rh-tab-enter-left {
+  from {
+    opacity: 0;
+    transform: translateX(-7px) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .rh-tab-enter-right {
+    animation: rh-tab-enter-right 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .rh-tab-enter-left {
+    animation: rh-tab-enter-left 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+
+/* Tactile glass hover for list rows */
+.rh-list-row {
+  border-radius: 9px;
+  transition: background-color 140ms ease, box-shadow 140ms ease;
+}
+.rh-list-row:hover,
+.rh-list-row.is-open,
+.rh-list-row[open] {
+  background-color: rgba(255, 255, 255, 0.065);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
 }
 
 /* Full Game Name Marquee (Still when fitting, glides smoothly when overflowing) */
@@ -774,26 +827,147 @@ summary:active {
     animation: none !important;
   }
 }
+@keyframes rh-dropdown-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.rh-dropdown-menu {
+  scrollbar-width: none;
+  background: rgba(34, 42, 46, 0.62);
+  backdrop-filter: blur(26px) saturate(160%);
+  -webkit-backdrop-filter: blur(26px) saturate(160%);
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow:
+    0 14px 34px rgba(0, 0, 0, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  transform-origin: top right;
+  animation: rh-dropdown-pop 170ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.rh-dropdown-menu::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+
 .rh-awards-scroll {
-  scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+  scrollbar-width: none;
+  scroll-behavior: smooth;
 }
 
 .rh-awards-scroll::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+
+@keyframes rh-badge-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.86);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes rh-badge-alive {
+  0%,
+  100% {
+    transform: perspective(260px) rotateX(6deg) rotateY(-4deg) translateY(0px);
+  }
+  50% {
+    transform: perspective(260px) rotateX(-4deg) rotateY(5deg) translateY(-2px);
+  }
+}
+
+.rh-badge-item {
+  transition:
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 200ms ease,
+    filter 200ms ease,
+    background-color 180ms ease,
+    box-shadow 180ms ease;
+}
+
+.rh-awards-collapse.is-open .rh-badge-item {
+  animation: rh-badge-enter 260ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation-delay: var(--badge-delay, 0ms);
+}
+
+.rh-awards-grid:has(.rh-badge-item:hover) .rh-badge-item:not(:hover) {
+  opacity: 0.58;
+  transform: scale(0.94);
+  filter: saturate(0.82);
+}
+
+.rh-badge-item:hover,
+.rh-badge-item:focus-visible {
+  z-index: 2;
+  transform: translateY(-1.5px) scale(1.08);
+}
+
+.rh-badge-item:hover .rh-badge-icon,
+.rh-badge-item:focus-visible .rh-badge-icon {
+  animation: rh-badge-alive 1.9s ease-in-out infinite;
+}
+
+.rh-awards-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 220ms ease;
+}
+
+.rh-awards-collapse.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.rh-awards-collapse-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rh-awards-collapse {
+    transition: none;
+  }
+}
+
+.rh-scroll::-webkit-scrollbar {
   width: 5px;
+  height: 5px;
 }
 
-.rh-awards-scroll::-webkit-scrollbar-track {
+.rh-scroll::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.rh-scroll::-webkit-scrollbar-track {
   background: transparent;
+  margin: 4px 0;
 }
 
-.rh-awards-scroll::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.16);
+.rh-scroll::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
   border-radius: 999px;
 }
 
-.rh-awards-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.28);
+.rh-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(214, 230, 222, 0.62);
 }
 
 .rh-badge-tooltip {

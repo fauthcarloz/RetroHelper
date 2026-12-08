@@ -4,7 +4,7 @@ import { getTrophyTierInfo } from '../shared/trophy';
 import { GameIcon } from './GameIcon';
 import { MarqueeText } from './MarqueeText';
 import { TrophyIcon } from './TrophyIcon';
-import { FilterBar } from './FilterBar';
+import { FilterBar, SectionChevron, usePersistedOpen } from './FilterBar';
 
 type AchievementFilter = 'all' | 'missable' | 'area';
 
@@ -15,6 +15,7 @@ interface InGameViewProps {
 export function InGameView({ game }: InGameViewProps) {
   const [search, setSearch] = useState('');
   const [filterMode, setFilterMode] = useState<AchievementFilter>('all');
+  const [pendingOpen, setPendingOpen] = usePersistedOpen('rh.sec.ingame.pending', true);
 
   useEffect(() => {
     setSearch('');
@@ -51,6 +52,18 @@ export function InGameView({ game }: InGameViewProps) {
           background: 'linear-gradient(135deg, var(--accent-soft) 0%, var(--row) 65%)',
         }}
       >
+        {game.coverUrl && (
+          <div
+            aria-hidden="true"
+            className="absolute -inset-4 bg-cover bg-center blur-xl opacity-25 scale-115 pointer-events-none"
+            style={{
+              backgroundImage: `url("${game.coverUrl}")`,
+              maskImage: 'linear-gradient(135deg, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.15) 85%)',
+              WebkitMaskImage:
+                'linear-gradient(135deg, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.15) 85%)',
+            }}
+          />
+        )}
 
         <div className="relative flex items-center gap-3">
           <div
@@ -90,8 +103,13 @@ export function InGameView({ game }: InGameViewProps) {
       {/* Barra de Mastery */}
       <div className="py-1 space-y-2">
         <div className="flex items-baseline justify-between gap-2 text-xs">
-          <span className="font-semibold" style={{ color: 'var(--accent)' }}>
-            {game.masteryPct}% do Mastery concluído
+          <span
+            className="font-semibold"
+            style={{ color: masteryPctClamped >= 100 ? 'var(--tier-gold)' : 'var(--accent)' }}
+          >
+            {masteryPctClamped >= 100
+              ? '100% Mastered · Hardcore!'
+              : `${game.masteryPct}% do Mastery concluído`}
           </span>
           <span className="mono text-[11px]" style={{ color: 'var(--ink-2)' }}>
             {game.earnedHardcore} de {game.totalAchievements} conquistas
@@ -108,10 +126,24 @@ export function InGameView({ game }: InGameViewProps) {
             }`}
             style={{
               width: `${masteryPctClamped}%`,
-              background: 'var(--accent)',
-              boxShadow: '0 0 10px var(--accent-soft)',
+              background:
+                masteryPctClamped >= 100
+                  ? 'linear-gradient(90deg, var(--tier-gold), #fff1a8, var(--tier-gold))'
+                  : 'var(--accent)',
+              boxShadow:
+                masteryPctClamped >= 100
+                  ? '0 0 12px rgba(238, 195, 78, 0.55)'
+                  : '0 0 10px var(--accent-soft)',
             }}
           />
+          {[25, 50, 75].map((mark) => (
+            <span
+              key={mark}
+              aria-hidden="true"
+              className="absolute top-0 bottom-0 w-px bg-black/45 pointer-events-none"
+              style={{ left: `${mark}%` }}
+            />
+          ))}
         </div>
 
         <div
@@ -136,14 +168,21 @@ export function InGameView({ game }: InGameViewProps) {
         </div>
       </div>
 
-      <div className="pt-1 space-y-2">
-        <div className="flex items-center justify-between text-[11px] gap-2">
-          <span className="font-medium" style={{ color: 'var(--ink-2)' }}>
-            Conquistas pendentes ({filteredAchievements.length}
-            {filteredAchievements.length !== game.nextAchievements.length
-              ? `/${game.nextAchievements.length}`
-              : ''}
-            )
+      <details
+        open={pendingOpen}
+        onToggle={(e) => setPendingOpen(e.currentTarget.open)}
+        className="group pt-1 space-y-2"
+      >
+        <summary className="list-none flex items-center justify-between text-[11px] gap-2 cursor-pointer select-none">
+          <span className="inline-flex items-center gap-1.5 font-medium" style={{ color: 'var(--ink-2)' }}>
+            <SectionChevron />
+            <span>
+              Conquistas pendentes ({filteredAchievements.length}
+              {filteredAchievements.length !== game.nextAchievements.length
+                ? `/${game.nextAchievements.length}`
+                : ''}
+              )
+            </span>
           </span>
 
           {game.missablesRemaining > 0 ? (
@@ -151,9 +190,11 @@ export function InGameView({ game }: InGameViewProps) {
               {areaCount > 0 && (
                 <button
                   type="button"
-                  onClick={() =>
-                    setFilterMode((prev) => (prev === 'area' ? 'all' : 'area'))
-                  }
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setFilterMode((prev) => (prev === 'area' ? 'all' : 'area'));
+                  }}
                   className="px-2 py-0.5 rounded-md text-[10px] font-medium cursor-pointer transition-colors"
                   style={{
                     background:
@@ -166,9 +207,11 @@ export function InGameView({ game }: InGameViewProps) {
               )}
               <button
                 type="button"
-                onClick={() =>
-                  setFilterMode((prev) => (prev === 'missable' ? 'all' : 'missable'))
-                }
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setFilterMode((prev) => (prev === 'missable' ? 'all' : 'missable'));
+                }}
                 className="px-2 py-0.5 rounded-md text-[10px] font-medium cursor-pointer transition-colors"
                 style={{
                   background:
@@ -182,7 +225,7 @@ export function InGameView({ game }: InGameViewProps) {
           ) : (
             <span style={{ color: 'var(--ink-3)' }}>Clique p/ descrição</span>
           )}
-        </div>
+        </summary>
 
         {game.nextAchievements.length > 6 && (
           <FilterBar
@@ -216,10 +259,18 @@ export function InGameView({ game }: InGameViewProps) {
                 <details
                   key={ach.id}
                   open={isAreaAlert || (idx === 0 && ach.isMissable && !search)}
+                  className="rh-list-row group/row relative overflow-hidden"
                 >
-                  <summary className="text-xs">
+                  {ach.badgeUrl && (
+                    <div
+                      aria-hidden="true"
+                      className="absolute inset-0 bg-cover bg-center blur-xl opacity-0 group-open/row:opacity-22 group-hover/row:opacity-30 transition-opacity duration-200 pointer-events-none"
+                      style={{ backgroundImage: `url("${ach.badgeUrl}")` }}
+                    />
+                  )}
+                  <summary className="relative text-xs">
                     <TrophyIcon tier={ach.tier} size={14} />
-                    <span className="font-medium truncate flex-1">{ach.title}</span>
+                    <span className="relative font-medium truncate flex-1">{ach.title}</span>
                     {ach.unlockedSoftcoreOnly && (
                       <span
                         aria-label="Já desbloqueada em Softcore — falta refazer em Hardcore para Mastery"
@@ -256,7 +307,7 @@ export function InGameView({ game }: InGameViewProps) {
                     )}
                   </summary>
                   <div
-                    className="px-3 pb-2.5 pl-6 text-xs leading-relaxed"
+                    className="relative px-3 pb-2.5 pl-6 text-xs leading-relaxed"
                     style={{ color: 'var(--ink-2)' }}
                   >
                     {ach.description} ({tierInfo.shortLabel}
@@ -267,7 +318,7 @@ export function InGameView({ game }: InGameViewProps) {
             })}
           </div>
         )}
-      </div>
+      </details>
     </div>
   );
 }

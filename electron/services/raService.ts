@@ -64,6 +64,55 @@ interface CachedSnapshotPayload {
   news: NewsItem[];
 }
 
+export type ApiErrorCategory = 'rate_limit' | 'auth' | 'transient' | 'unknown';
+
+export function classifyApiError(err: unknown): {
+  category: ApiErrorCategory;
+  message: string;
+} {
+  const raw =
+    err instanceof Error ? err.message : 'Falha na comunicação com o RetroAchievements.';
+  const redacted = raw.replace(/([?&]y=)[^&\s]+/gi, '$1[REDACTED]');
+
+  if (/429|too many requests|rate\s*limit/i.test(redacted)) {
+    return {
+      category: 'rate_limit',
+      message: 'Limite de requisições da API do RetroAchievements atingido.',
+    };
+  }
+  if (/401|403|unauthorized|invalid api key/i.test(redacted)) {
+    return {
+      category: 'auth',
+      message:
+        'Usuário ou Web API Key recusados pelo RetroAchievements. Confira seus dados em Settings no site.',
+    };
+  }
+  if (/500|502|503|504|fetch|network|timeout|enotfound|econnreset|econnrefused/i.test(redacted)) {
+    return {
+      category: 'transient',
+      message: 'Sem conexão com o servidor do RetroAchievements no momento.',
+    };
+  }
+  return {
+    category: 'unknown',
+    message: 'Não foi possível consultar a API do RetroAchievements. Verifique usuário e Web API Key.',
+  };
+}
+
+export function computeBackoffDelayMs(
+  consecutiveFailures: number,
+  category: ApiErrorCategory
+): number {
+  const attempt = Math.max(1, consecutiveFailures);
+  if (category === 'rate_limit') {
+    return Math.min(300_000, 30_000 * 2 ** (attempt - 1));
+  }
+  if (category === 'auth') {
+    return Math.min(300_000, 60_000 * 2 ** (attempt - 1));
+  }
+  return Math.min(180_000, 15_000 * 2 ** (attempt - 1));
+}
+
 export class RetroHelperCoordinator {
   private readonly db: LocalDatabase;
   private readonly newsService: RaNewsService;
@@ -107,6 +156,8 @@ export class RetroHelperCoordinator {
     lastAchievedHardcoreCount: number;
   } | null = null;
   private syncInFlight = false;
+  private consecutiveSyncFailures = 0;
+  private backoffUntil = 0;
 
   constructor(options: {
     db: LocalDatabase;
@@ -251,6 +302,8 @@ export class RetroHelperCoordinator {
       this.cachedCreds = { username: check.username, webApiKey: check.webApiKey };
       this.forceDemoMode = false;
       this.syncError = null;
+      this.consecutiveSyncFailures = 0;
+      this.backoffUntil = 0;
       this.lastFeedFetchAt = 0;
 
       await this.syncLiveAccount();
@@ -290,6 +343,8 @@ export class RetroHelperCoordinator {
     this.cachedGameProgress = null;
     this.lastSyncAt = null;
     this.syncError = null;
+    this.consecutiveSyncFailures = 0;
+    this.backoffUntil = 0;
     this.activityTracker.reset();
     const snap = this.getSnapshot();
     this.onSnapshotChange(snap);
@@ -300,6 +355,8 @@ export class RetroHelperCoordinator {
     this.lastFeedFetchAt = 0;
     this.lastSummaryFullFetchAt = 0;
     this.cachedGameProgress = null;
+    this.consecutiveSyncFailures = 0;
+    this.backoffUntil = 0;
     await this.syncLiveAccount();
     const snap = this.getSnapshot();
     this.onSnapshotChange(snap);
@@ -308,6 +365,7 @@ export class RetroHelperCoordinator {
 
   public requestQuickSync(): void {
     if (this.forceDemoMode || this.syncInFlight || !this.cachedCreds) return;
+    if (Date.now() < this.backoffUntil) return;
     if (this.lastSyncAt && Date.now() - this.lastSyncAt < 15_000) return;
     void this.syncLiveAccount();
   }
@@ -467,8 +525,10 @@ export class RetroHelperCoordinator {
     this.pollTimer = setTimeout(async () => {
       await this.syncLiveAccount();
       const isFast = Boolean(this.emulatorInfo) || this.liveConfirmedPlaying;
-      const nextDelay =
+      const baseDelay =
         isFast && this.cachedCreds && !this.forceDemoMode ? 5_000 : 45_000;
+      const backoffRemaining = Math.max(0, this.backoffUntil - Date.now());
+      const nextDelay = Math.max(baseDelay, backoffRemaining);
       this.scheduleNextPoll(nextDelay);
     }, delayMs);
   }
@@ -580,13 +640,23 @@ export class RetroHelperCoordinator {
 
       this.lastSyncAt = now;
       this.syncError = null;
+      this.consecutiveSyncFailures = 0;
+      this.backoffUntil = 0;
       if (gameProgressChanged || !isLeanFastTick || now - this.lastCachePersistAt >= 30_000) {
         this.persistCache(creds.username);
         this.lastCachePersistAt = now;
       }
       this.broadcastSnapshot();
     } catch (err) {
-      this.syncError = this.sanitizeApiError(err);
+      this.consecutiveSyncFailures += 1;
+      const classified = classifyApiError(err);
+      const backoffMs = computeBackoffDelayMs(
+        this.consecutiveSyncFailures,
+        classified.category
+      );
+      this.backoffUntil = Date.now() + backoffMs;
+      const retrySec = Math.ceil(backoffMs / 1000);
+      this.syncError = `${classified.message} Nova tentativa em ${retrySec}s.`;
       this.broadcastSnapshot();
     } finally {
       this.syncInFlight = false;
@@ -691,7 +761,7 @@ export class RetroHelperCoordinator {
       const earnedHardcore = Number(award.numAchievedHardcore) || 0;
       const earnedTotal = Math.max(Number(award.numAchieved) || 0, earnedHardcore);
       const totalAchievements = Number(award.numPossibleAchievements) || 0;
-      if (earnedHardcore >= totalAchievements || earnedTotal === 0) continue;
+      if (earnedTotal >= totalAchievements || earnedTotal === 0) continue;
 
       const masteryPct = Math.round((earnedHardcore / totalAchievements) * 100);
       const remainingCount = totalAchievements - earnedHardcore;
@@ -787,7 +857,7 @@ export class RetroHelperCoordinator {
           playedGameIds.add(gameId);
         }
 
-        if (totalAchievements <= 0 || earnedTotal <= 0 || earnedHardcore >= totalAchievements) {
+        if (totalAchievements <= 0 || earnedTotal <= 0 || earnedTotal >= totalAchievements) {
           continue;
         }
 
@@ -905,6 +975,12 @@ export class RetroHelperCoordinator {
           playedGameIds.add(Number(aw.awardData));
         }
 
+        // Only show Hardcore game awards (Mastered / Beaten Hardcore) in Profile Badges,
+        // matching the site's Hardcore award counts and RetroHelper's Hardcore focus.
+        if (isGameAward && Number(aw.awardDataExtra) !== 1) {
+          continue;
+        }
+
         const key = isGameAward
           ? `game-${aw.awardData}`
           : `other-${aw.awardType}-${aw.awardData}-${aw.awardDataExtra}`;
@@ -983,9 +1059,12 @@ export class RetroHelperCoordinator {
       if (officialNewsResult.value.length > 0) {
         anyNewsFeedSucceeded = true;
         officialNewsResult.value.forEach(pushNews);
+      } else {
+        this.liveNews.filter((n) => n.section === 'official').forEach(pushNews);
       }
     } else {
       this.warnFeed('officialRssNews', officialNewsResult.reason);
+      this.liveNews.filter((n) => n.section === 'official').forEach(pushNews);
     }
 
     if (completedClaimsResult.status === 'fulfilled') {
@@ -993,6 +1072,7 @@ export class RetroHelperCoordinator {
       completedClaimsResult.value.newSets.forEach(pushNews);
     } else {
       this.warnFeed('getClaims(completed)', completedClaimsResult.reason);
+      this.liveNews.filter((n) => n.section === 'new_sets').forEach(pushNews);
     }
 
     if (
@@ -1012,6 +1092,19 @@ export class RetroHelperCoordinator {
         playedGameIds
       );
       playedRevs.forEach(pushNews);
+
+      if (activeClaimsResult.status === 'rejected') {
+        this.liveNews
+          .filter((n) => n.section === 'played_revisions' && n.id.startsWith('played-rev-wip-'))
+          .forEach(pushNews);
+      }
+      if (completedClaimsResult.status === 'rejected') {
+        this.liveNews
+          .filter((n) => n.section === 'played_revisions' && n.id.startsWith('played-rev-done-'))
+          .forEach(pushNews);
+      }
+    } else {
+      this.liveNews.filter((n) => n.section === 'played_revisions').forEach(pushNews);
     }
 
     if (activeClaimsResult.status === 'fulfilled') {
@@ -1024,6 +1117,7 @@ export class RetroHelperCoordinator {
       favWipItems.forEach(pushNews);
     } else {
       this.warnFeed('getActiveClaims', activeClaimsResult.reason);
+      this.liveNews.filter((n) => n.section === 'favorite_wip').forEach(pushNews);
     }
 
     if (anyNewsFeedSucceeded) {
@@ -1044,15 +1138,6 @@ export class RetroHelperCoordinator {
   }
 
   private sanitizeApiError(err: unknown): string {
-    const raw =
-      err instanceof Error ? err.message : 'Falha na comunicação com o RetroAchievements.';
-    const redacted = raw.replace(/([?&]y=)[^&\s]+/gi, '$1[REDACTED]');
-    if (/401|403|unauthorized|invalid api key/i.test(redacted)) {
-      return 'Usuário ou Web API Key recusados pelo RetroAchievements. Confira seus dados em Settings no site.';
-    }
-    if (/fetch|network|timeout|enotfound/i.test(redacted)) {
-      return 'Sem conexão com o servidor do RetroAchievements no momento.';
-    }
-    return 'Não foi possível consultar a API do RetroAchievements. Verifique usuário e Web API Key.';
+    return classifyApiError(err).message;
   }
 }

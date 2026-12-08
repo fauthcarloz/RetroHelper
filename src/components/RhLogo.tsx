@@ -19,7 +19,7 @@ export function RhLogo({
   size = 20,
   className = '',
 }: RhLogoProps) {
-  const uid = useId();
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const blueId = `rh-blue-${uid}`;
   const goldId = `rh-gold-${uid}`;
 

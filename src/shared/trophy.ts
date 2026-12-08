@@ -51,3 +51,13 @@ export function getTrophyTierInfo(points: number): TrophyTierInfo {
     colorVar: 'var(--tier-bronze)',
   };
 }
+
+export function getProgressTrophyTierInfo(pct: number): {
+  tier: TrophyTier;
+  colorVar: string;
+} {
+  if (pct <= 25) return { tier: 'bronze', colorVar: 'var(--tier-bronze)' };
+  if (pct <= 50) return { tier: 'silver', colorVar: 'var(--tier-silver)' };
+  if (pct <= 75) return { tier: 'gold', colorVar: 'var(--tier-gold)' };
+  return { tier: 'diamond', colorVar: 'var(--tier-diamond)' };
+}

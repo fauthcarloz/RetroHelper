@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type {
   IslandEventPayload,
   IslandPlacement,
@@ -23,6 +23,12 @@ interface DynamicIslandProps {
 }
 
 type IdleTab = 'perfil' | 'favoritos' | 'novidades';
+
+const TAB_ORDER: Record<IdleTab, number> = {
+  perfil: 0,
+  favoritos: 1,
+  novidades: 2,
+};
 
 const PINNED_STORAGE_KEY = 'retrohelper_pinned_games';
 
@@ -50,6 +56,7 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
   const [expanded, setExpanded] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<IdleTab>('perfil');
+  const [tabDirection, setTabDirection] = useState<'left' | 'right'>('right');
   const [awardsOpen, setAwardsOpen] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [livePlacement, setLivePlacement] = useState<IslandPlacement>(snapshot.placement);
@@ -69,6 +76,8 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
   }>({ swapped: false, kind: 'unlock', tier: 'gold' });
 
   const islandRef = useRef<HTMLDivElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const scrollAreaRef = useRef<HTMLDivElement | null>(null);
   const expandedRef = useRef(false);
   const eventQueueRef = useRef<IslandEventPayload[]>([]);
   const playingEventRef = useRef(false);
@@ -343,6 +352,66 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
   const game = snapshot.activeGame;
   const hasUnreadGlow = !isPlaying && snapshot.unreadCount > 0;
 
+  useLayoutEffect(() => {
+    const island = islandRef.current;
+    const panel = panelRef.current;
+    if (!island || !panel) return;
+
+    if (scrollAreaRef.current) {
+      scrollAreaRef.current.scrollTop = 0;
+    }
+
+    const syncHeight = () => {
+      // offsetHeight is unaffected by CSS transform: scale(0.96) during expand/collapse
+      const measured = Math.ceil(panel.offsetHeight);
+      const clamped = Math.min(468, Math.max(120, measured));
+      island.style.setProperty('--expanded-height', `${clamped}px`);
+    };
+
+    syncHeight();
+
+    let lastSummaryClickAt = 0;
+    const handleSummaryClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('summary')) {
+        lastSummaryClickAt = Date.now();
+      }
+    };
+
+    const handleToggleCapture = (e: Event) => {
+      const target = e.target;
+      const isUserToggle = Date.now() - lastSummaryClickAt < 250;
+      if (isUserToggle && target instanceof HTMLDetailsElement && target.open) {
+        requestAnimationFrame(() => {
+          syncHeight();
+          target.querySelector('summary')?.scrollIntoView({
+            block: 'nearest',
+            behavior: 'smooth',
+          });
+        });
+      } else {
+        requestAnimationFrame(syncHeight);
+      }
+    };
+
+    panel.addEventListener('click', handleSummaryClick, true);
+    panel.addEventListener('toggle', handleToggleCapture, true);
+
+    if (typeof ResizeObserver === 'undefined') {
+      return () => {
+        panel.removeEventListener('click', handleSummaryClick, true);
+        panel.removeEventListener('toggle', handleToggleCapture, true);
+      };
+    }
+    const observer = new ResizeObserver(() => syncHeight());
+    observer.observe(panel);
+    return () => {
+      panel.removeEventListener('click', handleSummaryClick, true);
+      panel.removeEventListener('toggle', handleToggleCapture, true);
+      observer.disconnect();
+    };
+  }, [expanded, activeTab, settingsOpen, isPlaying]);
+
   useEffect(() => {
     if (!expanded || settingsOpen || isPlaying || activeTab !== 'perfil') {
       setAwardsOpen(false);
@@ -453,6 +522,9 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
                   '--accent-soft': consoleTheme.accentSoft,
                   '--island-tint': consoleTheme.tint,
                 }
+              : {}),
+            ...(!expanded && activeEvent?.kind === 'unlock'
+              ? { '--event-tier-color': eventGlowColor }
               : {}),
             left: `${currentLocalLeft}px`,
           } as React.CSSProperties
@@ -634,7 +706,10 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
 
         {/* LAYER 2: EXPANDED PANEL */}
         <div
-          className="island-panel-layer relative flex flex-col"
+          ref={panelRef}
+          className={`island-panel-layer relative flex ${
+            dockEdge === 'bottom' ? 'flex-col-reverse' : 'flex-col'
+          }`}
           aria-hidden={!expanded}
           inert={!expanded}
         >
@@ -729,7 +804,12 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
                   <button
                     key={tab.id}
                     type="button"
-                    onClick={() => setActiveTab(tab.id)}
+                    onClick={() => {
+                      if (tab.id !== activeTab) {
+                        setTabDirection(TAB_ORDER[tab.id] >= TAB_ORDER[activeTab] ? 'right' : 'left');
+                        setActiveTab(tab.id);
+                      }
+                    }}
                     className="relative py-2 text-[11px] font-medium cursor-pointer px-1.5 transition-colors flex items-center justify-center gap-1.5 min-w-0"
                     style={{
                       color: isActive ? 'var(--ink)' : 'var(--ink-2)',
@@ -799,7 +879,9 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
                     )}
                     {isActive && (
                       <span
-                        className="absolute bottom-0 left-3 right-3 h-[2px] rounded-full"
+                        className={`absolute ${
+                          dockEdge === 'bottom' ? 'top-0' : 'bottom-0'
+                        } left-3 right-3 h-[2px] rounded-full`}
                         style={{ background: 'var(--accent)' }}
                       />
                     )}
@@ -854,7 +936,7 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
           )}
 
           {/* SCROLLABLE BODY */}
-          <div className="island-scroll-area">
+          <div ref={scrollAreaRef} className="island-scroll-area">
             {settingsOpen ? (
               <AccountSetupForm
                 account={snapshot.account}
@@ -881,29 +963,36 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
               />
             ) : isPlaying && game ? (
               <InGameView game={game} />
-            ) : activeTab === 'perfil' ? (
-              <ProfileTab
-                snapshot={snapshot}
-                pinnedSet={pinnedSet}
-                onTogglePinGame={togglePinGame}
-                awardsOpen={awardsOpen}
-                onToggleAwards={() => setAwardsOpen((prev) => !prev)}
-              />
-            ) : activeTab === 'favoritos' ? (
-              <FavoritesTab
-                favorites={snapshot.favorites}
-                pinnedSet={pinnedSet}
-                onTogglePinGame={togglePinGame}
-              />
             ) : (
-              <NewsTab
-                connected={snapshot.account.connected}
-                syncError={snapshot.account.syncError}
-                syncing={syncing}
-                news={snapshot.news}
-                highlightedIds={highlightedNewsIds}
-                onSyncNow={() => void handleSyncNow()}
-              />
+              <div
+                key={activeTab}
+                className={tabDirection === 'left' ? 'rh-tab-enter-left' : 'rh-tab-enter-right'}
+              >
+                {activeTab === 'perfil' ? (
+                  <ProfileTab
+                    snapshot={snapshot}
+                    pinnedSet={pinnedSet}
+                    onTogglePinGame={togglePinGame}
+                    awardsOpen={awardsOpen}
+                    onToggleAwards={() => setAwardsOpen((prev) => !prev)}
+                  />
+                ) : activeTab === 'favoritos' ? (
+                  <FavoritesTab
+                    favorites={snapshot.favorites}
+                    pinnedSet={pinnedSet}
+                    onTogglePinGame={togglePinGame}
+                  />
+                ) : (
+                  <NewsTab
+                    connected={snapshot.account.connected}
+                    syncError={snapshot.account.syncError}
+                    syncing={syncing}
+                    news={snapshot.news}
+                    highlightedIds={highlightedNewsIds}
+                    onSyncNow={() => void handleSyncNow()}
+                  />
+                )}
+              </div>
             )}
           </div>
         </div>

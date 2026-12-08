@@ -231,13 +231,17 @@ export class RaNewsService {
     completedClaims: Awaited<ReturnType<typeof getClaims>>;
   }> {
     const completedClaims = await getClaims(auth, { claimKind: 'completed' });
+    const oneWeekAgoTs = Date.now() - 7 * 24 * 60 * 60 * 1000;
     const newSetClaims = completedClaims
       .filter((claim) => Number(claim.setType) === 0)
+      .filter((claim) => {
+        const ts = parseRaTimestamp(claim.updated || claim.created);
+        return ts > 0 && ts >= oneWeekAgoTs;
+      })
       .sort(
         (a, b) =>
           parseRaTimestamp(b.updated || b.created) - parseRaTimestamp(a.updated || a.created)
-      )
-      .slice(0, 12);
+      );
 
     // Enrich up to 6 newest sets concurrently
     await Promise.allSettled(

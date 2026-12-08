@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { RetroHelperSnapshot } from '../shared/types';
+import { getProgressTrophyTierInfo } from '../shared/trophy';
 import { GameIcon } from './GameIcon';
 import { TrophyIcon } from './TrophyIcon';
 import {
@@ -10,6 +11,7 @@ import {
   PinIcon,
   SectionChevron,
   formatDurationMinutes,
+  usePersistedOpen,
 } from './FilterBar';
 
 const RECENT_DESC_MAX_LEN = 140;
@@ -97,6 +99,9 @@ export function ProfileTab({
   const [incConsole, setIncConsole] = useState('ALL');
   const [expandedRecentKey, setExpandedRecentKey] = useState<string | null>(null);
   const [expandedIncompleteId, setExpandedIncompleteId] = useState<number | null>(null);
+  const [playStatsOpen, setPlayStatsOpen] = usePersistedOpen('rh.sec.profile.playStats', false);
+  const [recentAchOpen, setRecentAchOpen] = usePersistedOpen('rh.sec.profile.recentAch', true);
+  const [incompleteOpen, setIncompleteOpen] = usePersistedOpen('rh.sec.profile.incomplete', true);
   const [hoveredAward, setHoveredAward] = useState<HoveredAwardState | null>(null);
 
   const lastGamePct = snapshot.lastGame
@@ -134,158 +139,192 @@ export function ProfileTab({
   }, [snapshot.incompleteGames, snapshot.lastGame, incConsole, incSearch, pinnedSet]);
 
   return (
-    <div className="p-3.5 space-y-3.5">
+    <div className="px-3.5 py-2.5 space-y-2.5">
       {snapshot.profile && (
         <section className="space-y-2.5" aria-label="Perfil RetroAchievements">
           <div
-            className="flex items-center gap-2.5 p-2 rounded-xl border"
+            className="relative overflow-hidden rounded-xl border"
             style={{
-              background: 'linear-gradient(135deg, var(--accent-soft) 0%, var(--row) 65%)',
+              background: 'linear-gradient(135deg, rgba(255, 255, 255, 0.07) 0%, var(--row) 65%)',
               borderColor: 'var(--line)',
             }}
           >
-            <div
-              className="rounded-lg p-0.5 shrink-0"
-              style={{
-                background: 'linear-gradient(145deg, rgba(255,255,255,0.22), rgba(255,255,255,0.05))',
-              }}
-            >
-              <img
-                src={snapshot.profile.avatarUrl}
-                alt={snapshot.profile.username}
-                width={42}
-                height={42}
-                className="w-[42px] h-[42px] rounded-md object-cover block"
-              />
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5">
-                <span className="text-xs font-semibold tracking-tight truncate">
-                  {snapshot.profile.username}
-                </span>
-                {snapshot.profile.rank && (
-                  <span
-                    className="mono text-[10px] px-1.5 py-0.2 rounded shrink-0"
-                    style={{
-                      background: 'rgba(255, 255, 255, 0.08)',
-                      color: 'var(--ink-2)',
-                    }}
-                  >
-                    #{snapshot.profile.rank.toLocaleString('pt-BR')}
-                  </span>
-                )}
-              </div>
-              <p className="mono text-[11px] truncate" style={{ color: 'var(--accent)' }}>
-                {snapshot.profile.totalPoints.toLocaleString('pt-BR')} pts
-                {snapshot.profile.totalSoftcorePoints > 0 && (
-                  <span style={{ color: 'var(--ink-3)' }}>
-                    {' '}
-                    · {snapshot.profile.totalSoftcorePoints.toLocaleString('pt-BR')} SC
-                  </span>
-                )}
-              </p>
-            </div>
-
-            <button
-              type="button"
-              data-awards-toggle="true"
-              onClick={onToggleAwards}
-              aria-label="Ver todas as badges do perfil"
-              aria-expanded={awardsOpen}
-              className="inline-flex items-center gap-1 px-1 py-1 text-[11px] font-medium cursor-pointer shrink-0 hover:opacity-85"
-              style={{
-                color: awardsOpen ? 'var(--accent)' : 'var(--ink-2)',
-              }}
-            >
-              <svg
-                width={13}
-                height={13}
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={2}
-                strokeLinecap="round"
-                strokeLinejoin="round"
+            {snapshot.profile.avatarUrl && (
+              <div
                 aria-hidden="true"
+                className="absolute -inset-x-4 -top-4 h-24 bg-cover bg-center blur-xl opacity-25 scale-115 pointer-events-none"
+                style={{
+                  backgroundImage: `url("${snapshot.profile.avatarUrl}")`,
+                  maskImage: 'linear-gradient(135deg, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.15) 85%)',
+                  WebkitMaskImage:
+                    'linear-gradient(135deg, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.15) 85%)',
+                }}
+              />
+            )}
+            <div className="relative flex items-center gap-2.5 p-2">
+              <div
+                className="relative rounded-lg p-0.5 shrink-0"
+                style={{
+                  background: 'linear-gradient(145deg, rgba(255,255,255,0.22), rgba(255,255,255,0.05))',
+                }}
               >
-                <circle cx="12" cy="8" r="6" />
-                <path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11" />
-              </svg>
-              <span className="mono">{snapshot.profile.awardsCount}</span>
-            </button>
-          </div>
+                <img
+                  src={snapshot.profile.avatarUrl}
+                  alt={snapshot.profile.username}
+                  width={42}
+                  height={42}
+                  className="w-[42px] h-[42px] rounded-md object-cover block"
+                />
+              </div>
+              <div className="relative min-w-0 flex-1">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs font-semibold tracking-tight truncate">
+                    {snapshot.profile.username}
+                  </span>
+                  {snapshot.profile.rank && (
+                    <span
+                      className="mono text-[10px] px-1.5 py-0.2 rounded shrink-0"
+                      style={{
+                        background: 'rgba(255, 255, 255, 0.08)',
+                        color: 'var(--ink-2)',
+                      }}
+                    >
+                      #{snapshot.profile.rank.toLocaleString('pt-BR')}
+                    </span>
+                  )}
+                </div>
+                <p className="mono text-[11px] truncate" style={{ color: 'var(--ink-2)' }}>
+                  {snapshot.profile.totalPoints.toLocaleString('pt-BR')} pts
+                  {snapshot.profile.totalSoftcorePoints > 0 && (
+                    <span style={{ color: 'var(--ink-3)' }}>
+                      {' '}
+                      · {snapshot.profile.totalSoftcorePoints.toLocaleString('pt-BR')} SC
+                    </span>
+                  )}
+                </p>
+              </div>
 
-          {awardsOpen && (
+              <button
+                type="button"
+                data-awards-toggle="true"
+                onClick={onToggleAwards}
+                aria-label="Ver todas as badges do perfil"
+                aria-expanded={awardsOpen}
+                className="inline-flex items-center justify-center px-1.5 py-1 text-[11px] cursor-pointer shrink-0"
+                style={{
+                  color: awardsOpen ? 'var(--ink)' : 'var(--ink-2)',
+                }}
+              >
+                <span
+                  className={`inline-flex items-center gap-1 transition-all duration-150 ${
+                    awardsOpen ? 'font-semibold scale-[1.12] -translate-y-0.5' : 'font-medium'
+                  }`}
+                  style={{
+                    filter: awardsOpen
+                      ? 'drop-shadow(0 2px 6px rgba(255, 255, 255, 0.28))'
+                      : undefined,
+                  }}
+                >
+                  <svg
+                    width={13}
+                    height={13}
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={2}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <circle cx="12" cy="8" r="6" />
+                    <path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11" />
+                  </svg>
+                  <span className="mono">{snapshot.profile.awardsCount}</span>
+                </span>
+              </button>
+            </div>
+
             <div
               role="region"
               aria-label="Badges do perfil"
-              className="rounded-xl border p-3 space-y-2"
-              style={{
-                background: 'var(--surface-pop)',
-                borderColor: 'var(--line)',
-              }}
+              aria-hidden={!awardsOpen}
+              inert={!awardsOpen}
+              className={`rh-awards-collapse ${awardsOpen ? 'is-open' : ''}`}
             >
-              <div className="flex items-center text-[11px]">
-                <span className="font-medium" style={{ color: 'var(--ink-2)' }}>
-                  Badges do Perfil
-                </span>
-              </div>
+              <div className="rh-awards-collapse-inner">
+                <div className="px-2.5 pt-1.5 pb-1.5 space-y-2">
+                  <div className="flex items-center justify-center text-[11px]">
+                    <span className="font-medium text-center" style={{ color: 'var(--ink-2)' }}>
+                      Badges do Perfil
+                    </span>
+                  </div>
 
-              {snapshot.profile.awards.length === 0 ? (
-                <p className="text-[11px]" style={{ color: 'var(--ink-3)' }}>
-                  Nenhuma badge visível ainda.
-                </p>
-              ) : (
-                <div
-                  className="rh-awards-scroll grid grid-cols-4 gap-2.5 max-h-[220px] overflow-y-auto pr-1"
-                  onScroll={() => setHoveredAward(null)}
-                >
-                  {snapshot.profile.awards.map((aw) => {
-                    const showTooltip = (el: HTMLElement) => {
-                      const rect = el.getBoundingClientRect();
-                      const islandEl = el.closest('.dynamic-island');
-                      const bounds = islandEl?.getBoundingClientRect();
-                      setHoveredAward({
-                        title: aw.title,
-                        anchorCenterX: rect.left + rect.width / 2,
-                        anchorTop: rect.top,
-                        anchorBottom: rect.bottom,
-                        boundsLeft: bounds ? bounds.left : 0,
-                        boundsRight: bounds ? bounds.right : window.innerWidth,
-                      });
-                    };
+                  {snapshot.profile.awards.length === 0 ? (
+                    <p className="text-[11px]" style={{ color: 'var(--ink-3)' }}>
+                      Nenhuma badge visível ainda.
+                    </p>
+                  ) : (
+                    <div
+                      className="rh-awards-scroll rh-awards-grid grid grid-cols-4 gap-2 max-h-[252px] overflow-y-auto pt-3 pb-3 px-1.5"
+                      onScroll={() => setHoveredAward(null)}
+                    >
+                      {snapshot.profile.awards.map((aw, idx) => {
+                        const showTooltip = (el: HTMLElement) => {
+                          const rect = el.getBoundingClientRect();
+                          const islandEl = el.closest('.dynamic-island');
+                          const bounds = islandEl?.getBoundingClientRect();
+                          setHoveredAward({
+                            title: aw.title,
+                            anchorCenterX: rect.left + rect.width / 2,
+                            anchorTop: rect.top,
+                            anchorBottom: rect.bottom,
+                            boundsLeft: bounds ? bounds.left : 0,
+                            boundsRight: bounds ? bounds.right : window.innerWidth,
+                          });
+                        };
 
-                    return (
-                      <button
-                        key={aw.id}
-                        type="button"
-                        onClick={() => aw.url && window.retroHelper?.openExternalUrl(aw.url)}
-                        onMouseEnter={(e) => showTooltip(e.currentTarget)}
-                        onMouseLeave={() => setHoveredAward(null)}
-                        onFocus={(e) => showTooltip(e.currentTarget)}
-                        onBlur={() => setHoveredAward(null)}
-                        aria-label={aw.title}
-                        className="flex flex-col items-center gap-1 p-1 cursor-pointer hover:opacity-85"
-                      >
-                        <img
-                          src={aw.iconUrl}
-                          alt={aw.title}
-                          width={36}
-                          height={36}
-                          className="w-9 h-9 rounded object-cover"
-                        />
-                        <span className="text-[10px] leading-tight truncate w-full text-center">
-                          {aw.title}
-                        </span>
-                      </button>
-                    );
-                  })}
+                        return (
+                          <button
+                            key={aw.id}
+                            type="button"
+                            onClick={() => aw.url && window.retroHelper?.openExternalUrl(aw.url)}
+                            onMouseEnter={(e) => showTooltip(e.currentTarget)}
+                            onMouseLeave={() => setHoveredAward(null)}
+                            onFocus={(e) => showTooltip(e.currentTarget)}
+                            onBlur={() => setHoveredAward(null)}
+                            aria-label={aw.title}
+                            style={
+                              {
+                                '--badge-delay': `${Math.min(idx, 15) * 18}ms`,
+                              } as React.CSSProperties
+                            }
+                            className="rh-badge-item group/badge relative overflow-hidden rounded-lg flex flex-col items-center justify-center p-1.5 cursor-pointer hover:bg-white/[0.08] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.22)]"
+                          >
+                            {aw.iconUrl && (
+                              <div
+                                aria-hidden="true"
+                                className="absolute inset-0 bg-cover bg-center blur-md scale-125 opacity-0 group-hover/badge:opacity-55 transition-opacity duration-200 pointer-events-none"
+                                style={{ backgroundImage: `url("${aw.iconUrl}")` }}
+                              />
+                            )}
+                            <img
+                              src={aw.iconUrl}
+                              alt={aw.title}
+                              width={40}
+                              height={40}
+                              className="rh-badge-icon relative w-10 h-10 rounded-md object-cover"
+                            />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {awardsOpen && hoveredAward && <BadgeTooltip award={hoveredAward} />}
                 </div>
-              )}
-
-              {hoveredAward && <BadgeTooltip award={hoveredAward} />}
+              </div>
             </div>
-          )}
+          </div>
         </section>
       )}
 
@@ -300,21 +339,27 @@ export function ProfileTab({
             <span className="font-medium" style={{ color: 'var(--ink-2)' }}>
               Último jogo
             </span>
-            <span
-              className="inline-flex items-center gap-1 mono text-[11px] font-medium"
-              style={{ color: 'var(--accent)' }}
-            >
-              <TrophyIcon tier="gold" size={12} />
-              <span>
-                {snapshot.lastGame.earnedHardcore}/{snapshot.lastGame.totalAchievements}
-              </span>
-              <span style={{ color: 'var(--ink-3)' }}>·</span>
-              <span>{lastGamePct}%</span>
-            </span>
           </div>
 
-          <div className="space-y-2">
-            <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() =>
+              snapshot.lastGame?.gameId &&
+              window.retroHelper?.openExternalUrl(
+                `https://retroachievements.org/game/${snapshot.lastGame.gameId}`
+              )
+            }
+            aria-label={`Abrir ${snapshot.lastGame.title} no RetroAchievements`}
+            className="rh-list-row group/row relative overflow-hidden w-full -mx-1.5 px-1.5 py-1.5 space-y-2 text-left cursor-pointer"
+          >
+            {snapshot.lastGame.coverUrl && (
+              <div
+                aria-hidden="true"
+                className="absolute inset-0 bg-cover bg-center blur-xl opacity-0 group-hover/row:opacity-30 transition-opacity duration-200 pointer-events-none"
+                style={{ backgroundImage: `url("${snapshot.lastGame.coverUrl}")` }}
+              />
+            )}
+            <div className="relative flex items-center gap-2.5">
               <GameIcon
                 src={snapshot.lastGame.coverUrl}
                 alt={snapshot.lastGame.title}
@@ -322,9 +367,24 @@ export function ProfileTab({
                 size={40}
               />
               <div className="min-w-0 flex-1 space-y-0.5">
-                <span className="block text-xs font-semibold truncate">
-                  {snapshot.lastGame.title}
-                </span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold truncate">
+                    {snapshot.lastGame.title}
+                  </span>
+                  <span className="inline-flex items-center gap-1 mono text-[11px] font-medium shrink-0">
+                    <TrophyIcon tier={getProgressTrophyTierInfo(lastGamePct).tier} size={12} />
+                    <span style={{ color: 'var(--ink-3)' }}>
+                      {snapshot.lastGame.earnedHardcore}/{snapshot.lastGame.totalAchievements}
+                    </span>
+                    <span style={{ color: 'var(--ink-3)' }}>·</span>
+                    <span
+                      className="font-semibold"
+                      style={{ color: getProgressTrophyTierInfo(lastGamePct).colorVar }}
+                    >
+                      {lastGamePct}%
+                    </span>
+                  </span>
+                </div>
                 <p className="text-[11px] truncate" style={{ color: 'var(--ink-2)' }}>
                   {snapshot.lastGame.consoleName} · {snapshot.lastGame.lastPlayedLabel}
                 </p>
@@ -332,7 +392,7 @@ export function ProfileTab({
             </div>
 
             <div
-              className="w-full h-1 rounded-full overflow-hidden"
+              className="relative w-full h-1 rounded-full overflow-hidden"
               style={{ background: 'rgba(255,255,255,0.08)' }}
             >
               <div
@@ -343,14 +403,16 @@ export function ProfileTab({
                 }}
               />
             </div>
-          </div>
+          </button>
         </section>
       )}
 
       {/* HISTÓRICO DE SESSÕES E TEMPO JOGADO */}
       {snapshot.playStats.sessionsCount > 0 && (
         <details
-          className="group pt-3 border-t space-y-1.5"
+          open={playStatsOpen}
+          onToggle={(e) => setPlayStatsOpen(e.currentTarget.open)}
+          className="group pt-2.5 border-t"
           style={{ borderColor: 'var(--line)' }}
         >
           <summary className="list-none flex items-center justify-between text-[11px] cursor-pointer select-none">
@@ -361,7 +423,7 @@ export function ProfileTab({
               <SectionChevron />
               <span>Tempo jogado</span>
             </span>
-            <span className="mono text-[10px]" style={{ color: 'var(--accent)' }}>
+            <span className="mono text-[10px]" style={{ color: 'var(--ink-2)' }}>
               {formatDurationMinutes(snapshot.playStats.weekMinutes)} na semana ·{' '}
               {formatDurationMinutes(snapshot.playStats.totalMinutes)} total
             </span>
@@ -407,7 +469,7 @@ export function ProfileTab({
                   {sess.achievementsEarned > 0 && (
                     <span
                       className="block mono text-[10px]"
-                      style={{ color: 'var(--accent)' }}
+                      style={{ color: 'var(--ink-2)' }}
                     >
                       +{sess.achievementsEarned} conq
                     </span>
@@ -422,8 +484,9 @@ export function ProfileTab({
       {/* ÚLTIMAS CONQUISTAS */}
       {snapshot.recentAchievements.length > 0 && (
         <details
-          open
-          className="group pt-3 border-t space-y-1.5"
+          open={recentAchOpen}
+          onToggle={(e) => setRecentAchOpen(e.currentTarget.open)}
+          className="group pt-2.5 border-t"
           style={{ borderColor: 'var(--line)' }}
         >
           <summary className="list-none flex items-center justify-between text-[11px] cursor-pointer select-none">
@@ -447,18 +510,31 @@ export function ProfileTab({
               return (
                 <div
                   key={itemKey}
-                  className="py-2 space-y-1"
+                  className={`rh-list-row group/row relative overflow-hidden -mx-1.5 ${
+                    isItemOpen ? 'is-open' : ''
+                  }`}
                   style={{
                     borderTop: idx > 0 ? '1px solid var(--line)' : undefined,
                   }}
                 >
+                  {ach.badgeUrl && (
+                    <div
+                      aria-hidden="true"
+                      className={`absolute inset-0 bg-cover bg-center blur-xl transition-opacity duration-200 pointer-events-none ${
+                        isItemOpen
+                          ? 'opacity-22 group-hover/row:opacity-30'
+                          : 'opacity-0 group-hover/row:opacity-30'
+                      }`}
+                      style={{ backgroundImage: `url("${ach.badgeUrl}")` }}
+                    />
+                  )}
                   <button
                     type="button"
                     aria-expanded={isItemOpen}
                     onClick={() =>
                       setExpandedRecentKey((prev) => (prev === itemKey ? null : itemKey))
                     }
-                    className="w-full flex items-center gap-2 text-left cursor-pointer hover:opacity-85"
+                    className="relative w-full flex items-center gap-2 px-1.5 py-2 text-left cursor-pointer"
                   >
                     <ChevronIcon open={isItemOpen} />
                     <img
@@ -466,9 +542,9 @@ export function ProfileTab({
                       alt={ach.title}
                       width={30}
                       height={30}
-                      className="w-[30px] h-[30px] rounded-md object-cover shrink-0"
+                      className="relative w-[30px] h-[30px] rounded-md object-cover shrink-0"
                     />
-                    <div className="min-w-0 flex-1">
+                    <div className="relative min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">
                         <TrophyIcon tier={ach.tier} size={12} />
                         <span className="text-xs font-medium truncate">{ach.title}</span>
@@ -478,32 +554,34 @@ export function ProfileTab({
                       </p>
                     </div>
                     <span
-                      className="mono text-[10px] shrink-0 font-medium"
-                      style={{ color: 'var(--accent)' }}
+                      className="relative mono text-[10px] shrink-0 font-medium"
+                      style={{ color: 'var(--ink-2)' }}
                     >
                       +{ach.points}p
                     </span>
                   </button>
 
                   {isItemOpen && (
-                    <div className="pl-5 pt-0.5 flex items-start justify-between gap-2">
-                      <p
-                        className="text-[11px] leading-relaxed"
-                        style={{ color: 'var(--ink-2)' }}
-                      >
-                        {descText || 'Sem descrição disponível.'}
-                      </p>
-                      {isTruncated && ach.url && (
-                        <button
-                          type="button"
-                          onClick={() => window.retroHelper?.openExternalUrl(ach.url!)}
-                          aria-label="Ver conquista completa no RetroAchievements"
-                          className="shrink-0 w-5 h-5 rounded flex items-center justify-center text-[11px] font-medium cursor-pointer hover:opacity-80"
-                          style={{ color: 'var(--accent)' }}
+                    <div className="relative px-1.5 pb-2">
+                      <div className="pl-5 flex items-start justify-between gap-2">
+                        <p
+                          className="text-[11px] leading-relaxed"
+                          style={{ color: 'var(--ink-2)' }}
                         >
-                          <span aria-hidden="true">↗</span>
-                        </button>
-                      )}
+                          {descText || 'Sem descrição disponível.'}
+                        </p>
+                        {isTruncated && ach.url && (
+                          <button
+                            type="button"
+                            onClick={() => window.retroHelper?.openExternalUrl(ach.url!)}
+                            aria-label="Ver conquista completa no RetroAchievements"
+                            className="shrink-0 w-5 h-5 rounded flex items-center justify-center text-[11px] font-medium cursor-pointer hover:opacity-80"
+                            style={{ color: 'var(--accent)' }}
+                          >
+                            <span aria-hidden="true">↗</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
                   )}
                 </div>
@@ -516,8 +594,9 @@ export function ProfileTab({
       {/* TODOS OS JOGOS INCOMPLETOS */}
       {snapshot.incompleteGames.length > 0 && (
         <details
-          open
-          className="group pt-3 border-t space-y-1.5"
+          open={incompleteOpen}
+          onToggle={(e) => setIncompleteOpen(e.currentTarget.open)}
+          className="group pt-2.5 border-t"
           style={{ borderColor: 'var(--line)' }}
         >
           <summary className="list-none flex items-center justify-between text-[11px] cursor-pointer select-none">
@@ -528,7 +607,7 @@ export function ProfileTab({
               <SectionChevron />
               <span>Incompletos para finalizar</span>
             </span>
-            <span className="mono text-[10px]" style={{ color: 'var(--amber)' }}>
+            <span className="mono text-[10px]" style={{ color: 'var(--ink-2)' }}>
               {filteredIncompleteGames.length}
               {filteredIncompleteGames.length !== snapshot.incompleteGames.length
                 ? `/${snapshot.incompleteGames.length}`
@@ -560,12 +639,25 @@ export function ProfileTab({
                 return (
                   <div
                     key={inc.gameId}
-                    className="py-2 space-y-1.5"
+                    className={`rh-list-row group/row relative overflow-hidden -mx-1.5 ${
+                      isItemOpen ? 'is-open' : ''
+                    }`}
                     style={{
                       borderTop: idx > 0 ? '1px solid var(--line)' : undefined,
                     }}
                   >
-                    <div className="flex items-center gap-1.5">
+                    {inc.iconUrl && (
+                      <div
+                        aria-hidden="true"
+                        className={`absolute inset-0 bg-cover bg-center blur-xl transition-opacity duration-200 pointer-events-none ${
+                          isItemOpen
+                            ? 'opacity-22 group-hover/row:opacity-30'
+                            : 'opacity-0 group-hover/row:opacity-30'
+                        }`}
+                        style={{ backgroundImage: `url("${inc.iconUrl}")` }}
+                      />
+                    )}
+                    <div className="relative flex items-center gap-1.5 px-1.5 py-2">
                       <button
                         type="button"
                         aria-expanded={isItemOpen}
@@ -574,7 +666,7 @@ export function ProfileTab({
                             prev === inc.gameId ? null : inc.gameId
                           )
                         }
-                        className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer hover:opacity-85"
+                        className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer after:content-[''] after:absolute after:inset-0"
                       >
                         <ChevronIcon open={isItemOpen} />
                         <GameIcon
@@ -589,18 +681,27 @@ export function ProfileTab({
                             <span className="text-xs font-medium truncate">
                               {inc.title}
                             </span>
-                            <span
-                              className="inline-flex items-center gap-1 mono text-[10px] shrink-0"
-                              style={{ color: 'var(--accent)' }}
-                            >
-                              <TrophyIcon tier="gold" size={11} />
-                              {inc.earnedHardcore}/{inc.totalAchievements} ·{' '}
-                              {inc.masteryPct}%
+                            <span className="inline-flex items-center gap-1 mono text-[10px] shrink-0">
+                              <TrophyIcon
+                                tier={getProgressTrophyTierInfo(inc.masteryPct).tier}
+                                size={11}
+                              />
+                              <span style={{ color: 'var(--ink-3)' }}>
+                                {inc.earnedHardcore}/{inc.totalAchievements} ·
+                              </span>
+                              <span
+                                className="font-semibold"
+                                style={{
+                                  color: getProgressTrophyTierInfo(inc.masteryPct).colorVar,
+                                }}
+                              >
+                                {inc.masteryPct}%
+                              </span>
                             </span>
                           </div>
                           <p
                             className="text-[11px] truncate"
-                            style={{ color: 'var(--ink-2)' }}
+                            style={{ color: 'var(--ink-3)' }}
                           >
                             {inc.consoleName} · faltam {inc.remainingCount} ·{' '}
                             {inc.lastPlayedLabel}
@@ -612,70 +713,72 @@ export function ProfileTab({
                         type="button"
                         onClick={() => onTogglePinGame(inc.gameId)}
                         aria-label={isPinned ? 'Desafixar jogo' : 'Fixar no topo'}
-                        className={`rh-btn-icon shrink-0 ${isPinned ? 'is-active' : ''}`}
+                        className={`rh-btn-icon relative z-10 shrink-0 ${isPinned ? 'is-active' : ''}`}
                       >
                         <PinIcon filled={isPinned} />
                       </button>
                     </div>
 
                     {isItemOpen && (
-                      <div className="pl-5 pt-1 space-y-2">
-                        <div className="grid grid-cols-3 gap-2 text-[11px]">
-                          <div>
-                            <span
-                              className="block text-[10px]"
-                              style={{ color: 'var(--ink-3)' }}
-                            >
-                              Faltam
-                            </span>
-                            <span
-                              className="mono font-medium"
-                              style={{ color: 'var(--amber)' }}
-                            >
-                              {inc.remainingCount}{' '}
-                              {inc.remainingCount === 1 ? 'conquista' : 'conquistas'}
-                            </span>
+                      <div className="relative px-1.5 pb-2">
+                        <div className="pl-5 space-y-2">
+                          <div className="grid grid-cols-3 gap-2 text-[11px]">
+                            <div>
+                              <span
+                                className="block text-[10px]"
+                                style={{ color: 'var(--ink-3)' }}
+                              >
+                                Faltam
+                              </span>
+                              <span
+                                className="mono font-medium"
+                                style={{ color: 'var(--amber)' }}
+                              >
+                                {inc.remainingCount}{' '}
+                                {inc.remainingCount === 1 ? 'conquista' : 'conquistas'}
+                              </span>
+                            </div>
+                            <div>
+                              <span
+                                className="block text-[10px]"
+                                style={{ color: 'var(--ink-3)' }}
+                              >
+                                Concluídas
+                              </span>
+                              <span
+                                className="mono font-medium"
+                                style={{ color: 'var(--ink-2)' }}
+                              >
+                                {inc.earnedHardcore}/{inc.totalAchievements} ({inc.masteryPct}
+                                %)
+                              </span>
+                            </div>
+                            <div>
+                              <span
+                                className="block text-[10px]"
+                                style={{ color: 'var(--ink-3)' }}
+                              >
+                                Última sessão
+                              </span>
+                              <span className="font-medium" style={{ color: 'var(--ink)' }}>
+                                {inc.lastPlayedLabel}
+                              </span>
+                            </div>
                           </div>
-                          <div>
-                            <span
-                              className="block text-[10px]"
-                              style={{ color: 'var(--ink-3)' }}
-                            >
-                              Concluídas
-                            </span>
-                            <span
-                              className="mono font-medium"
-                              style={{ color: 'var(--accent)' }}
-                            >
-                              {inc.earnedHardcore}/{inc.totalAchievements} ({inc.masteryPct}
-                              %)
-                            </span>
-                          </div>
-                          <div>
-                            <span
-                              className="block text-[10px]"
-                              style={{ color: 'var(--ink-3)' }}
-                            >
-                              Última sessão
-                            </span>
-                            <span className="font-medium" style={{ color: 'var(--ink)' }}>
-                              {inc.lastPlayedLabel}
-                            </span>
-                          </div>
-                        </div>
 
-                        {inc.url && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              window.retroHelper?.openExternalUrl(inc.url!)
-                            }
-                            className="rh-btn-link"
-                          >
-                            <span>Ver conquistas restantes no RA</span>
-                            <span aria-hidden="true">↗</span>
-                          </button>
-                        )}
+                          {inc.url && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                window.retroHelper?.openExternalUrl(inc.url!)
+                              }
+                              className="rh-btn-link"
+                            >
+                              <span>Ver conquistas restantes no RA</span>
+                              <span aria-hidden="true">↗</span>
+                            </button>
+                          )}
+                        </div>
                       </div>
                     )}
                   </div>
