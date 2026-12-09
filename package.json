@@ -15,6 +15,7 @@
     "start": "npm run build && electron .",
     "smoke": "npm run build && electron . --smoke-test",
     "pack:win": "npm run build && electron-builder --win",
+    "pack:installer": "npm run build && electron-builder --win nsis",
     "update:exe": "node scripts/exe-generator/update-exe.mjs",
     "update:exe:fast": "node scripts/exe-generator/update-exe.mjs --skip-portable",
     "build:generator": "node scripts/exe-generator/compile-generator.mjs"
@@ -54,10 +55,21 @@
     "win": {
       "icon": "build/icon.ico",
       "target": [
+        "nsis",
         "portable",
         "dir"
       ],
       "signExecutable": false
+    },
+    "nsis": {
+      "artifactName": "RetroHelper-Setup.exe",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "RetroHelper",
+      "perMachine": false,
+      "deleteAppDataOnUninstall": false
     },
     "portable": {
       "artifactName": "RetroHelper-Portable.exe"

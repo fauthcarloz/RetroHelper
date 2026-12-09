@@ -349,8 +349,11 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
 
   const isPlaying = snapshot.isPlaying && Boolean(snapshot.activeGame);
   const game = snapshot.activeGame;
+  const localPreview = !isPlaying ? snapshot.detectedEmulator ?? null : null;
+  const hasCapsuleWideContent = isPlaying || Boolean(activeEvent) || Boolean(localPreview);
   const hasUnreadGlow = !isPlaying && snapshot.unreadCount > 0;
-  const useSharedRhMorph = !isPlaying && !activeEvent && !capsuleSpinState.swapped;
+  const useSharedRhMorph =
+    !isPlaying && !activeEvent && !localPreview && !capsuleSpinState.swapped;
   // A marca (RH <-> RetroHelper) é um único elemento flutuante, sempre no centro da ilha
   const brandVisible = expanded || useSharedRhMorph;
 
@@ -476,7 +479,7 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
   const dockEdge = livePlacement.dockEdge;
   const currentLocalLeft = expanded
     ? livePlacement.localLeftExpanded
-    : isPlaying || activeEvent
+    : hasCapsuleWideContent
       ? livePlacement.localLeftCollapsedPlaying
       : livePlacement.localLeftCollapsedIdle;
 
@@ -488,7 +491,7 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
   const islandClasses = [
     'dynamic-island',
     dockEdge === 'bottom' ? 'dock-bottom' : 'dock-top',
-    !isPlaying ? 'is-idle-collapsed' : '',
+    !hasCapsuleWideContent ? 'is-idle-collapsed' : '',
     !expanded && activeEvent ? `is-vertical-event event-${activeEvent.kind}` : '',
     expanded ? 'is-expanded' : '',
     expanded && settingsOpen ? 'is-settings-open' : '',
@@ -565,7 +568,7 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
           className={`island-capsule-layer w-full flex items-center text-xs text-left select-none ${
             isDragging ? 'cursor-grabbing' : 'cursor-pointer'
           } ${
-            !isPlaying && !activeEvent
+            !hasCapsuleWideContent
               ? 'justify-center px-0'
               : 'justify-between px-3 gap-2.5'
           }`}
@@ -701,12 +704,12 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
           ) : (
             <div
               className={`w-full flex items-center min-w-0 ${
-                isPlaying ? 'justify-between gap-2.5' : 'justify-center'
+                isPlaying || localPreview ? 'justify-between gap-2.5' : 'justify-center'
               }`}
             >
               <span
                 className={`flex items-center gap-2.5 min-w-0 ${
-                  isPlaying ? 'flex-1' : 'justify-center'
+                  isPlaying || localPreview ? 'flex-1' : 'justify-center'
                 }`}
               >
                 {isPlaying && game ? (
@@ -719,6 +722,17 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
                       className="rounded"
                     />
                     <MarqueeText text={game.title} className="font-medium" />
+                  </>
+                ) : localPreview ? (
+                  <>
+                    <IconSpinBox
+                      swapped={false}
+                      inactiveRh={false}
+                      glowRh={false}
+                      altKind="unlock"
+                      size={20}
+                    />
+                    <MarqueeText text={localPreview.gameTitle} className="font-medium" />
                   </>
                 ) : useSharedRhMorph ? (
                   <span className="w-5 h-5 shrink-0" aria-hidden="true" />
@@ -734,7 +748,7 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
                 )}
               </span>
 
-              {isPlaying && game && (
+              {isPlaying && game ? (
                 <span
                   className="shrink-0 inline-flex items-center gap-1 mono text-[11px] font-medium pl-1"
                   style={{ color: 'var(--accent)' }}
@@ -748,7 +762,14 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
                     </>
                   )}
                 </span>
-              )}
+              ) : localPreview ? (
+                <span
+                  className="shrink-0 mono text-[10px] font-medium pl-1"
+                  style={{ color: 'var(--ink-3)' }}
+                >
+                  {localPreview.displayName}
+                </span>
+              ) : null}
             </div>
           )}
         </button>
@@ -786,7 +807,11 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
                 }}
               />
               <span className="truncate">
-                {isPlaying && game ? game.emulatorName ?? 'Em jogo' : 'Offline'}
+                {isPlaying && game
+                  ? game.emulatorName ?? 'Em jogo'
+                  : localPreview
+                    ? `${localPreview.displayName} · Aguardando RA`
+                    : 'Offline'}
               </span>
             </span>
 

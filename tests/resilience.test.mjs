@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  extractEmulatorGameTitle,
+  isExclusiveFullscreenNotificationState,
   matchKnownEmulator,
   parseTasklistCsv,
 } from '../dist-electron/electron/services/emulatorWatcher.js';
@@ -31,6 +33,30 @@ test('matchKnownEmulator identifies known emulators and returns null for unrelat
     displayName: 'PCSX2',
   });
   assert.equal(matchKnownEmulator(['explorer.exe', 'chrome.exe', 'code.exe']), null);
+});
+
+test('extractEmulatorGameTitle parses emulator window titles and ignores idle emulator headers', () => {
+  assert.equal(
+    extractEmulatorGameTitle('God of War (USA) | PCSX2 v2.0.0', 'PCSX2'),
+    'God of War (USA)'
+  );
+  assert.equal(
+    extractEmulatorGameTitle('RetroArch Beetle PSX HW 1.32.0 - Castlevania - Symphony of the Night', 'RetroArch'),
+    'Castlevania - Symphony of the Night'
+  );
+  assert.equal(
+    extractEmulatorGameTitle('PPSSPP v1.17.1 - Crisis Core: Final Fantasy VII', 'PPSSPP'),
+    'Crisis Core: Final Fantasy VII'
+  );
+  assert.equal(extractEmulatorGameTitle('PCSX2 v2.0.0', 'PCSX2'), null);
+  assert.equal(extractEmulatorGameTitle('RetroArch', 'RetroArch'), null);
+});
+
+test('isExclusiveFullscreenNotificationState detects QUNS_BUSY and QUNS_RUNNING_D3D_FULL_SCREEN only', () => {
+  assert.equal(isExclusiveFullscreenNotificationState(2), true);
+  assert.equal(isExclusiveFullscreenNotificationState(3), true);
+  assert.equal(isExclusiveFullscreenNotificationState(5), false);
+  assert.equal(isExclusiveFullscreenNotificationState(1), false);
 });
 
 test('classifyApiError classifies 429, auth, and transient network errors while redacting API key', () => {

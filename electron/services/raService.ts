@@ -15,7 +15,10 @@ import {
   validateCredentialsInput,
   type StoredCredentials,
 } from '../security/credentials';
-import type { ActiveEmulatorInfo } from './emulatorWatcher';
+import {
+  detectWindowsExclusiveFullscreen,
+  type ActiveEmulatorInfo,
+} from './emulatorWatcher';
 import { getTrophyTierInfo } from '../../src/shared/trophy';
 import type {
   ActiveGameState,
@@ -51,7 +54,6 @@ const SETTING_OPACITY = 'ui_opacity';
 const SETTING_DOCK_EDGE = 'ui_dock_edge';
 const SETTING_ANCHOR_X = 'ui_anchor_x_ratio';
 const SETTING_DISPLAY_ID = 'ui_display_id';
-const SETTING_BORDERLESS_TIP_SEEN = 'ui_borderless_tip_seen';
 
 interface CachedSnapshotPayload {
   lastSyncAt: number | null;
@@ -159,6 +161,10 @@ export class RetroHelperCoordinator {
   private syncInFlight = false;
   private consecutiveSyncFailures = 0;
   private backoffUntil = 0;
+  private lastFullscreenCheckAt = 0;
+  private wasExclusiveFullscreen = false;
+  private lastFullscreenTipAt = 0;
+  private pendingFullscreenIslandTip = false;
 
   constructor(options: {
     db: LocalDatabase;
@@ -465,6 +471,13 @@ export class RetroHelperCoordinator {
       settings: { opacity, dockEdge, anchorXRatio, displayId },
       placement,
       isPlaying: isPlayingNow,
+      detectedEmulator:
+        !isPlayingNow && this.emulatorInfo?.detectedGameTitle
+          ? {
+              displayName: this.emulatorInfo.displayName,
+              gameTitle: this.emulatorInfo.detectedGameTitle,
+            }
+          : null,
       unreadCount,
       activeGame: isPlayingNow ? this.liveActiveGame : null,
       lastGame: this.liveLastGame,
@@ -626,24 +639,15 @@ export class RetroHelperCoordinator {
             sessionMinutes: sessionState.sessionMinutes,
           }
         );
-        if (
-          !sessionState.isRemote &&
-          this.emulatorInfo &&
-          this.db.getSetting(SETTING_BORDERLESS_TIP_SEEN) !== '1'
-        ) {
-          this.db.setSetting(SETTING_BORDERLESS_TIP_SEEN, '1');
-          this.onEventEmit({
-            ...buildDemoEventPayload('borderless_tip', 0),
-            badgeUrl: this.liveActiveGame.coverUrl,
-            description: `Para manter a ilha sobre o ${this.emulatorInfo.displayName}, use Janela sem Bordas (Borderless).`,
-          });
-        }
+        await this.maybeNotifyExclusiveFullscreen(now, sessionState.isRemote);
         this.activityTracker.syncPlaySession(
           this.liveActiveGame,
           sessionState.isRemote ? 'remote' : 'local'
         );
       } else {
         this.liveActiveGame = null;
+        this.wasExclusiveFullscreen = false;
+        this.pendingFullscreenIslandTip = false;
         this.cachedGameProgress = null;
         this.activityTracker.syncPlaySession(null, null);
       }
@@ -1151,6 +1155,31 @@ export class RetroHelperCoordinator {
       `[RetroHelper] feed "${label}" falhou:`,
       msg.replace(/([?&]y=)[^&\s]+/gi, '$1[REDACTED]')
     );
+  }
+
+  private async maybeNotifyExclusiveFullscreen(now: number, isRemote: boolean): Promise<void> {
+    if (isRemote || !this.emulatorInfo || !this.liveActiveGame) return;
+    if (now - this.lastFullscreenCheckAt < 10_000) return;
+    this.lastFullscreenCheckAt = now;
+
+    const isFullscreen = await detectWindowsExclusiveFullscreen();
+    if (isFullscreen && !this.wasExclusiveFullscreen && now - this.lastFullscreenTipAt >= 60_000) {
+      this.lastFullscreenTipAt = now;
+      this.pendingFullscreenIslandTip = true;
+      this.onEventEmit({
+        ...buildDemoEventPayload('borderless_tip', 0),
+        badgeUrl: this.liveActiveGame.coverUrl,
+        description: `Para manter a ilha sobre o ${this.emulatorInfo.displayName}, use Janela sem Bordas (Borderless).`,
+      });
+    } else if (!isFullscreen && this.wasExclusiveFullscreen && this.pendingFullscreenIslandTip) {
+      this.pendingFullscreenIslandTip = false;
+      this.onEventEmit({
+        ...buildDemoEventPayload('borderless_tip', 0),
+        badgeUrl: this.liveActiveGame.coverUrl,
+        description: `Para manter a ilha sobre o ${this.emulatorInfo.displayName}, use Janela sem Bordas (Borderless).`,
+      });
+    }
+    this.wasExclusiveFullscreen = isFullscreen;
   }
 
   private sanitizeApiError(err: unknown): string {

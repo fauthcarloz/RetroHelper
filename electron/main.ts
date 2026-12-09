@@ -8,6 +8,7 @@ import {
   globalShortcut,
   ipcMain,
   Menu,
+  Notification,
   screen,
   session,
   shell,
@@ -726,6 +727,16 @@ if (canBootApp) {
         onEventEmit: (payload) => {
           if (overlayWindow && !overlayWindow.isDestroyed()) {
             overlayWindow.webContents.send('rh:island-event', payload);
+          }
+          if (payload.kind === 'borderless_tip' && Notification.isSupported()) {
+            try {
+              new Notification({
+                title: payload.title,
+                body: payload.description,
+              }).show();
+            } catch {
+              // Ignore OS notification errors
+            }
           }
         },
       });

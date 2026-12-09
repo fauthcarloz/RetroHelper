@@ -188,6 +188,10 @@ export interface RetroHelperSnapshot {
   settings: AppSettings;
   placement: IslandPlacement;
   isPlaying: boolean;
+  detectedEmulator?: {
+    displayName: string;
+    gameTitle: string;
+  } | null;
   unreadCount: number;
   activeGame: ActiveGameState | null;
   lastGame: LastPlayedGameSummary | null;
