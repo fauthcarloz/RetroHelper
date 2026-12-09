@@ -132,7 +132,7 @@ export interface NewsItem {
 
 export interface IslandEventPayload {
   id: string;
-  kind: 'unlock' | 'missable';
+  kind: 'unlock' | 'missable' | 'radar_unavailable' | 'borderless_tip';
   title: string;
   description: string;
   points: number;
@@ -232,7 +232,10 @@ export interface RetroHelperBridge {
   getGameSynopsis: (title: string, consoleName?: string) => Promise<string | null>;
   launchExeGenerator: () => Promise<ExeGeneratorResult>;
   setDemoScenario: (scenario: DemoScenarioKey) => Promise<RetroHelperSnapshot>;
-  triggerDemoEvent: (kind: 'unlock' | 'missable', points: number) => Promise<void>;
+  triggerDemoEvent: (
+    kind: IslandEventPayload['kind'],
+    points: number
+  ) => Promise<void>;
   setOverlayInteractive: (interactive: boolean) => void;
   focusOverlay: () => void;
   blurOverlay: () => void;

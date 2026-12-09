@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   RaActivityTracker,
   findAreaMatch,
+  hasAreaContextInRichPresence,
   normalizeAreaText,
 } from '../dist-electron/electron/services/raActivityTracker.js';
 
@@ -81,4 +82,62 @@ test('RaActivityTracker re-arms area alert after leaving area and returning', ()
   // Return to Clock Tower -> alerts again
   tracker.processGameProgress(gameProgress, 'Clock Tower · Lv 12', true, meta);
   assert.equal(events.length, 2);
+});
+
+test('hasAreaContextInRichPresence distinguishes generic RP from area-rich RP', () => {
+  assert.equal(hasAreaContextInRichPresence('', 'Resident Evil 4'), false);
+  assert.equal(hasAreaContextInRichPresence('Playing Resident Evil 4 · HP 100', 'Resident Evil 4'), false);
+  assert.equal(hasAreaContextInRichPresence('Title Screen · Score 0', 'Sonic'), false);
+  assert.equal(hasAreaContextInRichPresence('Stage 4 · Score 12000', 'Castlevania'), true);
+  assert.equal(hasAreaContextInRichPresence('Clock Tower · Lv 12', 'Test RPG'), true);
+});
+
+test('RaActivityTracker emits one-time radar_unavailable notification after 2 generic ticks when missables remain', () => {
+  const events = [];
+  const seen = new Set();
+  const mockDb = {
+    isGameSeeded: () => true,
+    markGameSeeded: () => {},
+    getSeenAchievements: () => seen,
+    markAchievementSeen: (_g, id) => seen.add(id),
+    createPlaySession: () => 1,
+    updatePlaySession: () => {},
+  };
+
+  const tracker = new RaActivityTracker(mockDb, (ev) => events.push(ev));
+  const gameProgress = {
+    id: 202,
+    title: 'Classic Action',
+    consoleName: 'PS2',
+    imageIcon: '',
+    numAchievements: 1,
+    numDistinctPlayersCasual: 100,
+    numDistinctPlayersHardcore: 100,
+    achievements: {
+      5: {
+        id: 5,
+        title: 'Secret Boss',
+        description: 'Defeat the secret boss',
+        points: 25,
+        badgeName: '00005',
+        type: 'missable',
+        displayOrder: 1,
+        numAwardedHardcore: 20,
+      },
+    },
+  };
+  const meta = { emulatorName: 'PCSX2', isRemoteSession: false, sessionMinutes: 3 };
+
+  // Tick 1 generic RP -> waits before notifying
+  tracker.processGameProgress(gameProgress, 'Playing Classic Action · HP 100', true, meta);
+  assert.equal(events.length, 0);
+
+  // Tick 2 generic RP -> emits 1 radar_unavailable event
+  tracker.processGameProgress(gameProgress, 'Playing Classic Action · HP 95', true, meta);
+  assert.equal(events.length, 1);
+  assert.equal(events[0].kind, 'radar_unavailable');
+
+  // Tick 3 generic RP -> does not spam
+  tracker.processGameProgress(gameProgress, 'Playing Classic Action · HP 80', true, meta);
+  assert.equal(events.length, 1);
 });

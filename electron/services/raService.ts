@@ -51,6 +51,7 @@ const SETTING_OPACITY = 'ui_opacity';
 const SETTING_DOCK_EDGE = 'ui_dock_edge';
 const SETTING_ANCHOR_X = 'ui_anchor_x_ratio';
 const SETTING_DISPLAY_ID = 'ui_display_id';
+const SETTING_BORDERLESS_TIP_SEEN = 'ui_borderless_tip_seen';
 
 interface CachedSnapshotPayload {
   lastSyncAt: number | null;
@@ -416,7 +417,10 @@ export class RetroHelperCoordinator {
     return snap;
   }
 
-  public triggerDemoEvent(kind: 'unlock' | 'missable', points: number): void {
+  public triggerDemoEvent(
+    kind: IslandEventPayload['kind'],
+    points: number
+  ): void {
     this.onEventEmit(buildDemoEventPayload(kind, points));
   }
 
@@ -526,7 +530,7 @@ export class RetroHelperCoordinator {
       await this.syncLiveAccount();
       const isFast = Boolean(this.emulatorInfo) || this.liveConfirmedPlaying;
       const baseDelay =
-        isFast && this.cachedCreds && !this.forceDemoMode ? 5_000 : 45_000;
+        isFast && this.cachedCreds && !this.forceDemoMode ? 3_000 : 45_000;
       const backoffRemaining = Math.max(0, this.backoffUntil - Date.now());
       const nextDelay = Math.max(baseDelay, backoffRemaining);
       this.scheduleNextPoll(nextDelay);
@@ -622,6 +626,18 @@ export class RetroHelperCoordinator {
             sessionMinutes: sessionState.sessionMinutes,
           }
         );
+        if (
+          !sessionState.isRemote &&
+          this.emulatorInfo &&
+          this.db.getSetting(SETTING_BORDERLESS_TIP_SEEN) !== '1'
+        ) {
+          this.db.setSetting(SETTING_BORDERLESS_TIP_SEEN, '1');
+          this.onEventEmit({
+            ...buildDemoEventPayload('borderless_tip', 0),
+            badgeUrl: this.liveActiveGame.coverUrl,
+            description: `Para manter a ilha sobre o ${this.emulatorInfo.displayName}, use Janela sem Bordas (Borderless).`,
+          });
+        }
         this.activityTracker.syncPlaySession(
           this.liveActiveGame,
           sessionState.isRemote ? 'remote' : 'local'
@@ -975,9 +991,9 @@ export class RetroHelperCoordinator {
           playedGameIds.add(Number(aw.awardData));
         }
 
-        // Only show Hardcore game awards (Mastered / Beaten Hardcore) in Profile Badges,
-        // matching the site's Hardcore award counts and RetroHelper's Hardcore focus.
-        if (isGameAward && Number(aw.awardDataExtra) !== 1) {
+        // Only show Hardcore Mastered awards (100% Mastery/Completion) in Profile Badges,
+        // excluding Game Beaten, Softcore awards, and Site/Event milestone awards.
+        if (aw.awardType !== 'Mastery/Completion' || Number(aw.awardDataExtra) !== 1) {
           continue;
         }
 

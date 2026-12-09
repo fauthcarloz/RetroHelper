@@ -166,7 +166,7 @@ export class RaNewsService {
       const rawGuid = getTag('guid') || rawLink || rawTitle;
 
       const title = decodeXmlEntities(rawTitle);
-      if (!title || /^weekly topic\b/i.test(title)) continue;
+      if (!title) continue;
 
       const unescapedDesc = rawDesc
         .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')

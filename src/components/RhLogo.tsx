@@ -71,3 +71,73 @@ export function RhLogo({
     </svg>
   );
 }
+
+interface RhWordmarkProps {
+  inactive?: boolean;
+  hasGlow?: boolean;
+}
+
+function RhLetter({
+  kind,
+  inactive,
+  hasGlow,
+}: {
+  kind: 'r' | 'h';
+  inactive: boolean;
+  hasGlow: boolean;
+}) {
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  const gid = `rh-wm-${kind}-${uid}`;
+  const isR = kind === 'r';
+  const cls = [
+    'rh-logo rh-wm-letter',
+    isR ? 'rh-wm-r' : 'rh-wm-h',
+    inactive ? 'is-inactive' : '',
+    inactive && hasGlow ? 'has-glow' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  return (
+    <svg
+      className={cls}
+      viewBox={isR ? '0 5.39 11.2 13.21' : '11.2 5.39 12.8 13.21'}
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id={gid} x1="0" y1="5.39" x2="0" y2="18.6" gradientUnits="userSpaceOnUse">
+          {isR ? (
+            <>
+              <stop offset="0%" stopColor="#8AB8F8" />
+              <stop offset="45%" stopColor="#2E80F2" />
+              <stop offset="100%" stopColor="#0958CA" />
+            </>
+          ) : (
+            <>
+              <stop offset="0%" stopColor="#ECCD7A" />
+              <stop offset="50%" stopColor="#D49B1A" />
+              <stop offset="100%" stopColor="#B88004" />
+            </>
+          )}
+        </linearGradient>
+      </defs>
+      <path fill={`url(#${gid})`} d={isR ? RA_R_PATH : SEGA_H_PATH} />
+    </svg>
+  );
+}
+
+/** R + etro + H + elper. Fechado = idêntico ao símbolo RH; aberto (settings) = RetroHelper. */
+export function RhWordmark({ inactive = false, hasGlow = false }: RhWordmarkProps) {
+  return (
+    <span className="rh-wordmark">
+      <RhLetter kind="r" inactive={inactive} hasGlow={hasGlow} />
+      <span className="rh-wm-reveal">
+        <span className="rh-wm-text"><span>etro</span></span>
+      </span>
+      <RhLetter kind="h" inactive={inactive} hasGlow={hasGlow} />
+      <span className="rh-wm-reveal">
+        <span className="rh-wm-text"><span>elper</span></span>
+      </span>
+    </span>
+  );
+}

@@ -391,6 +391,14 @@ function buildTrayContextMenu(): Menu {
           label: 'Alerta de Conquista Perdível',
           click: () => coordinator?.triggerDemoEvent('missable', 25),
         },
+        {
+          label: 'Alerta: Radar de Área Indisponível',
+          click: () => coordinator?.triggerDemoEvent('radar_unavailable', 4),
+        },
+        {
+          label: 'Alerta: Dica de Borderless Fullscreen',
+          click: () => coordinator?.triggerDemoEvent('borderless_tip', 0),
+        },
         { type: 'separator' },
         {
           label: 'Cenário: Em Jogo (Nome Longo)',

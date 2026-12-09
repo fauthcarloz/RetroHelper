@@ -29,7 +29,14 @@ export function AccountSetupForm({
   const [webApiKey, setWebApiKey] = useState('');
   const [showKey, setShowKey] = useState(false);
 
-  const [openAtLogin, setOpenAtLogin] = useState(false);
+  const [openAtLogin, setOpenAtLogin] = useState<boolean>(() => {
+    try {
+      const cached = window.localStorage.getItem('rh.openAtLogin');
+      return cached === null ? true : cached === '1';
+    } catch {
+      return true;
+    }
+  });
   const [updatingLoginSetting, setUpdatingLoginSetting] = useState(false);
 
   const [usernameTouched, setUsernameTouched] = useState(false);
@@ -43,7 +50,14 @@ export function AccountSetupForm({
   useEffect(() => {
     let active = true;
     void window.retroHelper?.getOpenAtLogin().then((enabled) => {
-      if (active) setOpenAtLogin(Boolean(enabled));
+      if (!active) return;
+      const val = Boolean(enabled);
+      setOpenAtLogin(val);
+      try {
+        window.localStorage.setItem('rh.openAtLogin', val ? '1' : '0');
+      } catch {
+        // Ignore storage errors
+      }
     });
     return () => {
       active = false;
@@ -60,7 +74,13 @@ export function AccountSetupForm({
     setOpenAtLogin(nextValue);
     try {
       const confirmed = await window.retroHelper.setOpenAtLogin(nextValue);
-      setOpenAtLogin(Boolean(confirmed));
+      const val = Boolean(confirmed);
+      setOpenAtLogin(val);
+      try {
+        window.localStorage.setItem('rh.openAtLogin', val ? '1' : '0');
+      } catch {
+        // Ignore storage errors
+      }
     } finally {
       setUpdatingLoginSetting(false);
     }

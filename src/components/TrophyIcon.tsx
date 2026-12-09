@@ -48,11 +48,53 @@ export function MissableAlertIcon({ size = 16 }: { size?: number }) {
   );
 }
 
+export function RadarOffIcon({ size = 16 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="#7dd3fc"
+      strokeWidth={2.1}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="shrink-0"
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="12" r="9" strokeOpacity="0.45" />
+      <circle cx="12" cy="12" r="4.5" strokeOpacity="0.7" />
+      <line x1="4" y1="4" x2="20" y2="20" />
+    </svg>
+  );
+}
+
+export function MonitorTipIcon({ size = 16 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="#cbd5e1"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="shrink-0"
+      aria-hidden="true"
+    >
+      <rect x="2" y="3" width="20" height="14" rx="2" />
+      <path d="M8 21h8" />
+      <path d="M12 17v4" />
+    </svg>
+  );
+}
+
 interface IconSpinBoxProps {
   swapped: boolean;
   inactiveRh?: boolean;
   glowRh?: boolean;
-  altKind: 'unlock' | 'missable';
+  altKind: 'unlock' | 'missable' | 'radar_unavailable' | 'borderless_tip';
   altTier?: TrophyTier;
   size?: number;
 }
@@ -77,6 +119,10 @@ export function IconSpinBox({
       <span className="spin-layer spin-alt">
         {altKind === 'unlock' ? (
           <TrophyIcon tier={altTier} size={Math.max(14, size - 2)} />
+        ) : altKind === 'radar_unavailable' ? (
+          <RadarOffIcon size={Math.max(14, size - 2)} />
+        ) : altKind === 'borderless_tip' ? (
+          <MonitorTipIcon size={Math.max(14, size - 2)} />
         ) : (
           <MissableAlertIcon size={Math.max(14, size - 2)} />
         )}

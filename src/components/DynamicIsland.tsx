@@ -7,9 +7,15 @@ import type {
 } from '../shared/types';
 import { getTrophyTierInfo } from '../shared/trophy';
 import { getConsoleTheme } from '../shared/consoleTheme';
-import { RhLogo } from './RhLogo';
+import { RhWordmark } from './RhLogo';
 import { GameIcon } from './GameIcon';
-import { IconSpinBox, MissableAlertIcon, TrophyIcon } from './TrophyIcon';
+import {
+  IconSpinBox,
+  MissableAlertIcon,
+  MonitorTipIcon,
+  RadarOffIcon,
+  TrophyIcon,
+} from './TrophyIcon';
 import { MarqueeText } from './MarqueeText';
 import { AccountSetupForm } from './AccountSetupForm';
 import { InGameView } from './InGameView';
@@ -23,12 +29,6 @@ interface DynamicIslandProps {
 }
 
 type IdleTab = 'perfil' | 'favoritos' | 'novidades';
-
-const TAB_ORDER: Record<IdleTab, number> = {
-  perfil: 0,
-  favoritos: 1,
-  novidades: 2,
-};
 
 const PINNED_STORAGE_KEY = 'retrohelper_pinned_games';
 
@@ -56,7 +56,6 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
   const [expanded, setExpanded] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<IdleTab>('perfil');
-  const [tabDirection, setTabDirection] = useState<'left' | 'right'>('right');
   const [awardsOpen, setAwardsOpen] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [livePlacement, setLivePlacement] = useState<IslandPlacement>(snapshot.placement);
@@ -71,7 +70,7 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
   // Reverse spin on the normal 34px capsule right when closing an event
   const [capsuleSpinState, setCapsuleSpinState] = useState<{
     swapped: boolean;
-    kind: 'unlock' | 'missable';
+    kind: 'unlock' | 'missable' | 'radar_unavailable' | 'borderless_tip';
     tier: TrophyTier;
   }>({ swapped: false, kind: 'unlock', tier: 'gold' });
 
@@ -351,6 +350,9 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
   const isPlaying = snapshot.isPlaying && Boolean(snapshot.activeGame);
   const game = snapshot.activeGame;
   const hasUnreadGlow = !isPlaying && snapshot.unreadCount > 0;
+  const useSharedRhMorph = !isPlaying && !activeEvent && !capsuleSpinState.swapped;
+  // A marca (RH <-> RetroHelper) é um único elemento flutuante, sempre no centro da ilha
+  const brandVisible = expanded || useSharedRhMorph;
 
   useLayoutEffect(() => {
     const island = islandRef.current;
@@ -478,13 +480,6 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
       ? livePlacement.localLeftCollapsedPlaying
       : livePlacement.localLeftCollapsedIdle;
 
-  const panelHorizontalAlign =
-    livePlacement.anchorXRatio > 0.66
-      ? 'align-panel-right'
-      : livePlacement.anchorXRatio < 0.34
-        ? 'align-panel-left'
-        : 'align-panel-center';
-
   const consoleTheme = useMemo(
     () => (isPlaying && game ? getConsoleTheme(game.consoleName) : null),
     [isPlaying, game]
@@ -493,10 +488,10 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
   const islandClasses = [
     'dynamic-island',
     dockEdge === 'bottom' ? 'dock-bottom' : 'dock-top',
-    panelHorizontalAlign,
     !isPlaying ? 'is-idle-collapsed' : '',
     !expanded && activeEvent ? `is-vertical-event event-${activeEvent.kind}` : '',
     expanded ? 'is-expanded' : '',
+    expanded && settingsOpen ? 'is-settings-open' : '',
     isDragging ? 'is-dragging' : '',
   ]
     .filter(Boolean)
@@ -506,7 +501,11 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
   const eventGlowColor =
     activeEvent?.kind === 'missable'
       ? 'var(--amber)'
-      : activeTierInfo?.colorVar ?? 'var(--accent)';
+      : activeEvent?.kind === 'radar_unavailable'
+        ? 'var(--tier-diamond)'
+        : activeEvent?.kind === 'borderless_tip'
+          ? 'var(--tier-silver)'
+          : activeTierInfo?.colorVar ?? 'var(--accent)';
 
   return (
     <div className="w-full h-full relative pointer-events-none">
@@ -538,6 +537,18 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
           syncWindowInteractivity(false);
         }}
       >
+        {/* MARCA: RH se expande em RetroHelper nas Configurações. Sempre no centro da ilha. */}
+        <button
+          type="button"
+          onClick={expanded ? collapseIsland : undefined}
+          tabIndex={expanded ? 0 : -1}
+          aria-label={expanded ? 'Recolher RetroHelper' : 'RetroHelper'}
+          data-no-drag={expanded ? 'true' : undefined}
+          className={`rh-brand${expanded ? ' cursor-pointer' : ''}${brandVisible ? ' is-visible' : ''}`}
+        >
+          <RhWordmark inactive={!isPlaying} hasGlow={hasUnreadGlow} />
+        </button>
+
         {/* LAYER 1: COLLAPSED CAPSULE OR VERTICAL-ONLY EVENT */}
         <button
           type="button"
@@ -561,16 +572,40 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
         >
           {activeEvent ? (
             <div
-              className="w-full flex items-center gap-2.5 min-w-0"
+              className="relative w-full flex items-center gap-2.5 min-w-0"
               role="status"
               aria-live="polite"
             >
+              {(activeEvent.kind === 'radar_unavailable' || activeEvent.kind === 'borderless_tip') &&
+                activeEvent.badgeUrl && (
+                  <div
+                    aria-hidden="true"
+                    className="absolute -inset-x-4 -inset-y-3 bg-cover bg-center blur-xl opacity-45 scale-125 pointer-events-none"
+                    style={{
+                      backgroundImage: `url("${activeEvent.badgeUrl}")`,
+                      maskImage:
+                        'linear-gradient(90deg, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.45) 55%, rgba(0,0,0,0.12) 100%)',
+                      WebkitMaskImage:
+                        'linear-gradient(90deg, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.45) 55%, rgba(0,0,0,0.12) 100%)',
+                    }}
+                  />
+                )}
               <div className="relative shrink-0">
                 <div
                   key={activeEvent.id}
                   aria-hidden="true"
-                  className="rh-event-badge-glow absolute -inset-1.5 rounded-xl blur-md pointer-events-none"
-                  style={{ background: eventGlowColor }}
+                  className="rh-event-badge-glow absolute -inset-2 rounded-xl blur-md pointer-events-none"
+                  style={
+                    (activeEvent.kind === 'radar_unavailable' ||
+                      activeEvent.kind === 'borderless_tip') &&
+                    activeEvent.badgeUrl
+                      ? {
+                          backgroundImage: `url("${activeEvent.badgeUrl}")`,
+                          backgroundSize: 'cover',
+                          backgroundPosition: 'center',
+                        }
+                      : { background: eventGlowColor }
+                  }
                 />
                 <div
                   className="relative w-[38px] h-[38px] rounded-lg overflow-hidden border"
@@ -578,7 +613,9 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
                     borderColor:
                       activeEvent.kind === 'missable'
                         ? 'var(--amber-line)'
-                        : 'rgba(255, 255, 255, 0.28)',
+                        : activeEvent.kind === 'radar_unavailable'
+                          ? 'rgba(125, 211, 252, 0.45)'
+                          : 'rgba(255, 255, 255, 0.28)',
                   }}
                 >
                   <img
@@ -616,12 +653,22 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
                         color:
                           activeEvent.kind === 'missable'
                             ? 'var(--amber)'
-                            : activeTierInfo?.colorVar,
+                            : activeEvent.kind === 'radar_unavailable'
+                              ? 'var(--tier-diamond)'
+                              : activeEvent.kind === 'borderless_tip'
+                                ? 'var(--tier-silver)'
+                                : activeTierInfo?.colorVar,
                       }}
                     >
                       {activeEvent.kind === 'missable'
                         ? `Atenção: conquista perdível · ${activeEvent.points} pts`
-                        : `${activeTierInfo?.label} · ${activeEvent.points} pts`}
+                        : activeEvent.kind === 'radar_unavailable'
+                          ? `Rich Presence genérico · ${activeEvent.points} ${
+                              activeEvent.points === 1 ? 'perdível' : 'perdíveis'
+                            }`
+                          : activeEvent.kind === 'borderless_tip'
+                            ? 'Dica de exibição · Alt+R'
+                            : `${activeTierInfo?.label} · ${activeEvent.points} pts`}
                     </span>
                     {activeEvent.kind === 'unlock' && game && game.totalAchievements > 0 && (
                       <span
@@ -673,6 +720,8 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
                     />
                     <MarqueeText text={game.title} className="font-medium" />
                   </>
+                ) : useSharedRhMorph ? (
+                  <span className="w-5 h-5 shrink-0" aria-hidden="true" />
                 ) : (
                   <IconSpinBox
                     swapped={capsuleSpinState.swapped}
@@ -724,25 +773,25 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
               isDragging ? 'cursor-grabbing' : 'cursor-grab'
             }`}
           >
-            <div className="flex items-center gap-2 text-xs min-w-0">
-              <RhLogo inactive={!isPlaying} hasGlow={hasUnreadGlow} size={18} />
-              <span className="font-semibold tracking-tight truncate">RetroHelper</span>
-            </div>
-
             <span
-              className="inline-flex items-center gap-1.5 mono text-[11px] shrink-0 justify-self-center"
+              className="inline-flex items-center gap-1.5 text-[11px] font-medium min-w-0 truncate justify-self-start"
               style={{
-                color: isPlaying ? 'var(--accent)' : 'var(--ink-2)',
+                color: isPlaying ? 'var(--accent)' : 'var(--ink-3)',
               }}
             >
-              {isPlaying && (
-                <span
-                  className="w-1.5 h-1.5 rounded-full"
-                  style={{ background: 'var(--accent)' }}
-                />
-              )}
-              {isPlaying && game ? game.emulatorName ?? 'Em jogo' : 'Sem jogo'}
+              <span
+                className="w-1.5 h-1.5 rounded-full shrink-0"
+                style={{
+                  background: isPlaying ? 'var(--accent)' : 'rgba(255, 255, 255, 0.28)',
+                }}
+              />
+              <span className="truncate">
+                {isPlaying && game ? game.emulatorName ?? 'Em jogo' : 'Offline'}
+              </span>
             </span>
+
+            {/* Espaço reservado: a marca flutuante fica por cima daqui */}
+            <div className="min-w-[96px] h-[22px] justify-self-center" aria-hidden="true" />
 
             <div className="flex items-center gap-1.5 shrink-0 justify-self-end" data-no-drag="true">
               <button
@@ -804,12 +853,7 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
                   <button
                     key={tab.id}
                     type="button"
-                    onClick={() => {
-                      if (tab.id !== activeTab) {
-                        setTabDirection(TAB_ORDER[tab.id] >= TAB_ORDER[activeTab] ? 'right' : 'left');
-                        setActiveTab(tab.id);
-                      }
-                    }}
+                    onClick={() => setActiveTab(tab.id)}
                     className="relative py-2 text-[11px] font-medium cursor-pointer px-1.5 transition-colors flex items-center justify-center gap-1.5 min-w-0"
                     style={{
                       color: isActive ? 'var(--ink)' : 'var(--ink-2)',
@@ -899,9 +943,17 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
               className="mx-3 mt-1.5 px-2.5 py-2 rounded-lg border flex items-center gap-2.5 shrink-0"
               style={{
                 background:
-                  activeEvent.kind === 'missable' ? 'var(--amber-soft)' : 'var(--row-hover)',
+                  activeEvent.kind === 'missable'
+                    ? 'var(--amber-soft)'
+                    : activeEvent.kind === 'radar_unavailable'
+                      ? 'rgba(125, 211, 252, 0.10)'
+                      : 'var(--row-hover)',
                 borderColor:
-                  activeEvent.kind === 'missable' ? 'var(--amber-line)' : 'var(--line)',
+                  activeEvent.kind === 'missable'
+                    ? 'var(--amber-line)'
+                    : activeEvent.kind === 'radar_unavailable'
+                      ? 'rgba(125, 211, 252, 0.35)'
+                      : 'var(--line)',
               }}
             >
               <img
@@ -915,6 +967,10 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
                 <div className="flex items-center gap-1.5 min-w-0">
                   {activeEvent.kind === 'missable' ? (
                     <MissableAlertIcon size={13} />
+                  ) : activeEvent.kind === 'radar_unavailable' ? (
+                    <RadarOffIcon size={13} />
+                  ) : activeEvent.kind === 'borderless_tip' ? (
+                    <MonitorTipIcon size={13} />
                   ) : (
                     <TrophyIcon tier={activeEvent.tier} size={13} />
                   )}
@@ -922,10 +978,21 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
                   <span
                     className="mono text-[10px] shrink-0 ml-auto font-medium"
                     style={{
-                      color: activeEvent.kind === 'missable' ? 'var(--amber)' : 'var(--accent)',
+                      color:
+                        activeEvent.kind === 'missable'
+                          ? 'var(--amber)'
+                          : activeEvent.kind === 'radar_unavailable'
+                            ? 'var(--tier-diamond)'
+                            : activeEvent.kind === 'borderless_tip'
+                              ? 'var(--tier-silver)'
+                              : 'var(--accent)',
                     }}
                   >
-                    +{activeEvent.points}p
+                    {activeEvent.kind === 'radar_unavailable'
+                      ? `${activeEvent.points} perd.`
+                      : activeEvent.kind === 'borderless_tip'
+                        ? 'Dica'
+                        : `+${activeEvent.points}p`}
                   </span>
                 </div>
                 <p className="text-[11px] truncate" style={{ color: 'var(--ink-2)' }}>
@@ -964,10 +1031,7 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
             ) : isPlaying && game ? (
               <InGameView game={game} />
             ) : (
-              <div
-                key={activeTab}
-                className={tabDirection === 'left' ? 'rh-tab-enter-left' : 'rh-tab-enter-right'}
-              >
+              <div key={activeTab} className="rh-tab-fade">
                 {activeTab === 'perfil' ? (
                   <ProfileTab
                     snapshot={snapshot}

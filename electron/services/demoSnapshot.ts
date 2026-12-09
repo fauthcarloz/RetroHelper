@@ -9,10 +9,10 @@ import type {
   PlaytimeStats,
   RetroHelperSnapshot,
 } from '../../src/shared/types';
-import { DEMO_BADGE_PHOTO, DEMO_SNES_COVER, DEMO_SOTN_COVER } from './raNewsService';
+import { DEMO_AOTW_COVER, DEMO_BADGE_PHOTO, DEMO_SNES_COVER, DEMO_SOTN_COVER } from './raNewsService';
 
 export function buildDemoEventPayload(
-  kind: 'unlock' | 'missable',
+  kind: IslandEventPayload['kind'],
   points: number
 ): IslandEventPayload {
   const tierInfo = getTrophyTierInfo(points);
@@ -37,6 +37,31 @@ export function buildDemoEventPayload(
   };
 
   const sample = sampleByTier[tierInfo.tier] ?? sampleByTier.gold;
+
+  if (kind === 'borderless_tip') {
+    return {
+      id: `demo-borderless-tip-${Date.now()}`,
+      kind: 'borderless_tip',
+      title: 'Use Janela sem Bordas',
+      description:
+        'Em Tela Cheia Exclusiva o Windows oculta a ilha. Prefira Borderless Fullscreen no emulador.',
+      points: 0,
+      tier: 'silver',
+      badgeUrl: DEMO_AOTW_COVER,
+    };
+  }
+
+  if (kind === 'radar_unavailable') {
+    return {
+      id: `demo-radar-off-${Date.now()}`,
+      kind: 'radar_unavailable',
+      title: 'Radar de área indisponível',
+      description: `${points} ${points === 1 ? 'perdível restante' : 'perdíveis restantes'} — acompanhe manualmente.`,
+      points,
+      tier: 'diamond',
+      badgeUrl: DEMO_SOTN_COVER,
+    };
+  }
 
   return kind === 'unlock'
     ? {

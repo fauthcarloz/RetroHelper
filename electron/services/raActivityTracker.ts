@@ -79,6 +79,80 @@ function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+const GENERIC_RP_WORDS = new Set([
+  ...AREA_STOP_WORDS,
+  'title',
+  'screen',
+  'main',
+  'menu',
+  'pause',
+  'paused',
+  'loading',
+  'options',
+  'option',
+  'demo',
+  'intro',
+  'credits',
+  'select',
+  'start',
+  'continue',
+  'game',
+  'over',
+  'lives',
+  'life',
+  'coins',
+  'coin',
+  'rings',
+  'ring',
+  'gold',
+  'money',
+  'cash',
+  'combo',
+  'rank',
+  'difficulty',
+  'easy',
+  'normal',
+  'hard',
+]);
+
+export function hasAreaContextInRichPresence(
+  richPresence: string | undefined,
+  gameTitle?: string
+): boolean {
+  if (!richPresence) return false;
+  const trimmed = richPresence.trim();
+  if (!trimmed || trimmed === 'Sessão ativa no RetroAchievements') return false;
+
+  const rpNorm = normalizeAreaText(trimmed);
+  const titleWords = new Set(
+    normalizeAreaText(gameTitle ?? '')
+      .split(/[^a-z0-9]+/)
+      .filter((w) => w.length >= 3)
+  );
+
+  // Explicit stage/floor/world/act codes always count as area context
+  if (
+    /\b(?:(?:stage|level|world|zone|area|act|chapter|capitulo|floor|room|map|mission|quest)\s+[a-z0-9-]+|\d+-\d+|[bf]\d+[bf]?|\d+[f])\b/.test(
+      rpNorm
+    )
+  ) {
+    return true;
+  }
+
+  const words = rpNorm
+    .split(/[^a-z0-9]+/)
+    .filter(
+      (w) =>
+        w.length >= 4 &&
+        !GENERIC_RP_WORDS.has(w) &&
+        !titleWords.has(w) &&
+        !/^(lv|lvl|hp|mp|exp|pt|pts)\d*$/.test(w) &&
+        !/^\d+$/.test(w)
+    );
+
+  return words.length > 0;
+}
+
 export function findAreaMatch(
   richPresence: string | undefined,
   normalizedTarget: string
@@ -144,6 +218,8 @@ export class RaActivityTracker {
 
   private alertedAreaKeys = new Set<string>();
   private areaAbsenceTicks = new Map<string, number>();
+  private notifiedNoAreaGames = new Set<number>();
+  private noAreaTicksByGame = new Map<number, number>();
   private normalizedTargetCache = new Map<number, { count: number; targets: Map<number, string> }>();
   private lastProcessedRef: {
     gameProgress: unknown;
@@ -171,6 +247,8 @@ export class RaActivityTracker {
   public reset(): void {
     this.alertedAreaKeys.clear();
     this.areaAbsenceTicks.clear();
+    this.notifiedNoAreaGames.clear();
+    this.noAreaTicksByGame.clear();
     this.normalizedTargetCache.clear();
     this.lastProcessedRef = null;
     this.activeSession = null;
@@ -184,6 +262,7 @@ export class RaActivityTracker {
   public clearAreaAlerts(): void {
     this.alertedAreaKeys.clear();
     this.areaAbsenceTicks.clear();
+    this.noAreaTicksByGame.clear();
   }
 
   public evaluateSession(
@@ -508,6 +587,34 @@ export class RaActivityTracker {
           } else {
             this.areaAbsenceTicks.set(key, misses);
           }
+        }
+      }
+    }
+
+    if (isPlayingNow && missablesRemaining > 0) {
+      if (
+        areaMissablesCount > 0 ||
+        hasAreaContextInRichPresence(richPresenceMsg, gameProgress.title)
+      ) {
+        this.noAreaTicksByGame.set(gameId, 0);
+      } else if (!this.notifiedNoAreaGames.has(gameId)) {
+        const noAreaTicks = (this.noAreaTicksByGame.get(gameId) ?? 0) + 1;
+        this.noAreaTicksByGame.set(gameId, noAreaTicks);
+        if (noAreaTicks >= 2) {
+          this.notifiedNoAreaGames.add(gameId);
+          this.onEventEmit({
+            id: `radar-off-${gameId}-${Date.now()}`,
+            kind: 'radar_unavailable',
+            title: 'Radar de área indisponível',
+            description: `${missablesRemaining} ${
+              missablesRemaining === 1 ? 'perdível restante' : 'perdíveis restantes'
+            } — acompanhe manualmente.`,
+            points: missablesRemaining,
+            tier: 'diamond',
+            badgeUrl: gameProgress.imageIcon
+              ? `${RA_MEDIA_BASE}${gameProgress.imageIcon}`
+              : DEMO_SOTN_COVER,
+          });
         }
       }
     }

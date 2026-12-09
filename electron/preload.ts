@@ -33,7 +33,10 @@ const bridge: RetroHelperBridge = {
     ipcRenderer.invoke('rh:launch-exe-generator') as Promise<ExeGeneratorResult>,
   setDemoScenario: (scenario: DemoScenarioKey) =>
     ipcRenderer.invoke('rh:set-demo-scenario', scenario) as Promise<RetroHelperSnapshot>,
-  triggerDemoEvent: (kind: 'unlock' | 'missable', points: number) =>
+  triggerDemoEvent: (
+    kind: 'unlock' | 'missable' | 'radar_unavailable' | 'borderless_tip',
+    points: number
+  ) =>
     ipcRenderer.invoke('rh:trigger-demo-event', kind, points) as Promise<void>,
   setOverlayInteractive: (interactive: boolean) => {
     ipcRenderer.send('rh:set-overlay-interactive', Boolean(interactive));
