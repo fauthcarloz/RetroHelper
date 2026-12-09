@@ -19,7 +19,6 @@ import {
   detectWindowsExclusiveFullscreen,
   type ActiveEmulatorInfo,
 } from './emulatorWatcher';
-import { getTrophyTierInfo } from '../../src/shared/trophy';
 import type {
   ActiveGameState,
   ConnectAccountPayload,
@@ -39,16 +38,27 @@ import type {
 } from '../../src/shared/types';
 import {
   DEMO_AOTW_COVER,
-  DEMO_BADGE_PHOTO,
   DEMO_GBA_COVER,
   DEMO_SNES_COVER,
   RA_MEDIA_BASE,
   RaNewsService,
   daysSinceRaTimestamp,
-  parseRaTimestamp,
 } from './raNewsService';
 import { buildDemoEventPayload, buildDemoSnapshot } from './demoSnapshot';
 import { RaActivityTracker } from './raActivityTracker';
+import {
+  classifyApiError,
+  computeBackoffDelayMs,
+  type ApiErrorCategory,
+} from './raResilience';
+import {
+  extractIncompleteGames,
+  extractLastPlayedGame,
+  extractRecentAchievements,
+  extractUserProfile,
+} from './raMappers';
+
+export { classifyApiError, computeBackoffDelayMs, type ApiErrorCategory };
 
 const SETTING_OPACITY = 'ui_opacity';
 const SETTING_DOCK_EDGE = 'ui_dock_edge';
@@ -65,55 +75,6 @@ interface CachedSnapshotPayload {
   incompleteGames: IncompleteGameItem[];
   favorites: FavoriteGameItem[];
   news: NewsItem[];
-}
-
-export type ApiErrorCategory = 'rate_limit' | 'auth' | 'transient' | 'unknown';
-
-export function classifyApiError(err: unknown): {
-  category: ApiErrorCategory;
-  message: string;
-} {
-  const raw =
-    err instanceof Error ? err.message : 'Falha na comunicação com o RetroAchievements.';
-  const redacted = raw.replace(/([?&]y=)[^&\s]+/gi, '$1[REDACTED]');
-
-  if (/429|too many requests|rate\s*limit/i.test(redacted)) {
-    return {
-      category: 'rate_limit',
-      message: 'Limite de requisições da API do RetroAchievements atingido.',
-    };
-  }
-  if (/401|403|unauthorized|invalid api key/i.test(redacted)) {
-    return {
-      category: 'auth',
-      message:
-        'Usuário ou Web API Key recusados pelo RetroAchievements. Confira seus dados em Settings no site.',
-    };
-  }
-  if (/500|502|503|504|fetch|network|timeout|enotfound|econnreset|econnrefused/i.test(redacted)) {
-    return {
-      category: 'transient',
-      message: 'Sem conexão com o servidor do RetroAchievements no momento.',
-    };
-  }
-  return {
-    category: 'unknown',
-    message: 'Não foi possível consultar a API do RetroAchievements. Verifique usuário e Web API Key.',
-  };
-}
-
-export function computeBackoffDelayMs(
-  consecutiveFailures: number,
-  category: ApiErrorCategory
-): number {
-  const attempt = Math.max(1, consecutiveFailures);
-  if (category === 'rate_limit') {
-    return Math.min(300_000, 30_000 * 2 ** (attempt - 1));
-  }
-  if (category === 'auth') {
-    return Math.min(300_000, 60_000 * 2 ** (attempt - 1));
-  }
-  return Math.min(180_000, 15_000 * 2 ** (attempt - 1));
 }
 
 export class RetroHelperCoordinator {
@@ -584,13 +545,18 @@ export class RetroHelperCoordinator {
       this.liveConfirmedPlaying = isPlayingNow;
       this.liveIsRemoteSession = sessionState.isRemote;
 
-      this.liveLastGame = this.extractLastPlayedGame(summary);
-      this.liveProfile = this.extractUserProfile(creds.username, summary);
+      this.liveLastGame = extractLastPlayedGame(summary);
+      this.liveProfile = extractUserProfile(
+        creds.username,
+        summary,
+        this.liveAwardsCount,
+        this.liveAwards
+      );
       if (!isLeanFastTick) {
-        this.liveRecentAchievements = this.extractRecentAchievements(summary);
+        this.liveRecentAchievements = extractRecentAchievements(summary);
       }
       if (this.liveIncompleteGames.length === 0) {
-        this.liveIncompleteGames = this.extractIncompleteGames(summary);
+        this.liveIncompleteGames = extractIncompleteGames(summary);
       }
 
       const recent0 = summary.recentlyPlayed?.[0];
@@ -681,168 +647,6 @@ export class RetroHelperCoordinator {
     } finally {
       this.syncInFlight = false;
     }
-  }
-
-  private extractUserProfile(
-    username: string,
-    summary: Awaited<ReturnType<typeof getUserSummary>>
-  ): UserProfileSummary {
-    const rawPic = summary.userPic;
-    const avatarUrl = rawPic
-      ? rawPic.startsWith('http')
-        ? rawPic
-        : `${RA_MEDIA_BASE}${rawPic}`
-      : `${RA_MEDIA_BASE}/UserPic/${encodeURIComponent(username)}.png`;
-
-    return {
-      username,
-      avatarUrl,
-      totalPoints: Number(summary.totalPoints) || 0,
-      totalSoftcorePoints: Number(summary.totalSoftcorePoints) || 0,
-      rank: summary.rank ? Number(summary.rank) : null,
-      totalRanked: summary.totalRanked ? Number(summary.totalRanked) : null,
-      motto: summary.motto ? String(summary.motto).trim() || null : null,
-      awardsCount: this.liveAwardsCount,
-      awards: this.liveAwards,
-    };
-  }
-
-  private extractRecentAchievements(
-    summary: Awaited<ReturnType<typeof getUserSummary>>
-  ): RecentAchievementItem[] {
-    const rawMap = summary.recentAchievements as unknown as
-      | Record<string, Record<string, Record<string, unknown>>>
-      | undefined;
-    if (!rawMap) return [];
-
-    const recentGameById = new Map<number, { title: string; consoleName: string }>();
-    for (const g of summary.recentlyPlayed ?? []) {
-      recentGameById.set(Number(g.gameId), {
-        title: g.title,
-        consoleName: g.consoleName,
-      });
-    }
-
-    const flattened: Array<RecentAchievementItem & { sortTs: number }> = [];
-
-    for (const [gameIdKey, achMap] of Object.entries(rawMap)) {
-      const gameId = Number(gameIdKey) || 0;
-      const gameMeta = recentGameById.get(gameId);
-      if (!achMap || typeof achMap !== 'object') continue;
-
-      for (const ach of Object.values(achMap)) {
-        if (!ach || typeof ach !== 'object') continue;
-        const id = Number(ach.id) || 0;
-        const points = Number(ach.points) || 0;
-        const tierInfo = getTrophyTierInfo(points);
-        const badgeName = String(ach.badgeName ?? '');
-        const dateAwarded = String(ach.dateAwarded ?? '');
-        const days = daysSinceRaTimestamp(dateAwarded);
-        const unlockedAtLabel =
-          days === 0 ? 'Hoje' : days === 1 ? 'Ontem' : `há ${days}d`;
-
-        const sortTs = parseRaTimestamp(dateAwarded);
-
-        flattened.push({
-          id,
-          title: String(ach.title ?? 'Conquista'),
-          description: String(ach.description ?? '').trim(),
-          gameId: Number(ach.gameId) || gameId,
-          gameTitle: String(ach.gameTitle ?? gameMeta?.title ?? 'Jogo'),
-          consoleName: gameMeta?.consoleName ?? 'RA',
-          points,
-          tier: tierInfo.tier,
-          badgeUrl: badgeName
-            ? `${RA_MEDIA_BASE}/Badge/${badgeName}.png`
-            : DEMO_BADGE_PHOTO,
-          unlockedAtLabel,
-          isHardcore: Number(ach.hardcoreAchieved ?? 1) === 1,
-          url: `https://retroachievements.org/achievement/${id}`,
-          sortTs,
-        });
-      }
-    }
-
-    return flattened
-      .sort((a, b) => b.sortTs - a.sortTs)
-      .slice(0, 6)
-      .map(({ sortTs: _sortTs, ...item }) => item);
-  }
-
-  private extractIncompleteGames(
-    summary: Awaited<ReturnType<typeof getUserSummary>>
-  ): IncompleteGameItem[] {
-    const list: IncompleteGameItem[] = [];
-
-    for (const recent of summary.recentlyPlayed ?? []) {
-      const award = summary.awarded?.[String(recent.gameId) as `${number}`];
-      if (!award || !award.numPossibleAchievements) continue;
-
-      const earnedHardcore = Number(award.numAchievedHardcore) || 0;
-      const earnedTotal = Math.max(Number(award.numAchieved) || 0, earnedHardcore);
-      const totalAchievements = Number(award.numPossibleAchievements) || 0;
-      if (earnedTotal >= totalAchievements || earnedTotal === 0) continue;
-
-      const masteryPct = Math.round((earnedHardcore / totalAchievements) * 100);
-      const remainingCount = totalAchievements - earnedHardcore;
-      const daysIdle = daysSinceRaTimestamp(recent.lastPlayed);
-      const lastPlayedLabel =
-        daysIdle === 0
-          ? 'Jogado hoje'
-          : daysIdle === 1
-            ? 'Jogado ontem'
-            : `há ${daysIdle}d`;
-
-      list.push({
-        gameId: Number(recent.gameId),
-        title: recent.title,
-        consoleName: recent.consoleName,
-        iconUrl: recent.imageIcon ? `${RA_MEDIA_BASE}${recent.imageIcon}` : DEMO_SNES_COVER,
-        earnedHardcore,
-        totalAchievements,
-        masteryPct,
-        remainingCount,
-        lastPlayedLabel,
-        url: `https://retroachievements.org/game/${recent.gameId}`,
-      });
-    }
-
-    return list;
-  }
-
-  private extractLastPlayedGame(
-    summary: Awaited<ReturnType<typeof getUserSummary>>
-  ): LastPlayedGameSummary | null {
-    const recent = summary.recentlyPlayed?.[0];
-    const gameId = Number(recent?.gameId || summary.lastGameId || 0);
-    if (!gameId) return null;
-
-    const award = summary.awarded?.[String(gameId) as `${number}`];
-    const earnedHardcore = Number(award?.numAchievedHardcore) || 0;
-    const totalAchievements = Number(award?.numPossibleAchievements) || 0;
-    const masteryPct =
-      totalAchievements > 0 ? Math.round((earnedHardcore / totalAchievements) * 100) : 0;
-
-    const rawIcon = recent?.imageIcon || summary.lastGame?.imageIcon;
-    const coverUrl = rawIcon ? `${RA_MEDIA_BASE}${rawIcon}` : DEMO_SNES_COVER;
-    const daysIdle = daysSinceRaTimestamp(recent?.lastPlayed);
-    const lastPlayedLabel =
-      daysIdle === 0
-        ? 'Jogado hoje'
-        : daysIdle === 1
-          ? 'Jogado ontem'
-          : `Última sessão há ${daysIdle} dias`;
-
-    return {
-      gameId,
-      title: recent?.title || summary.lastGame?.title || 'Jogo recente',
-      consoleName: recent?.consoleName || summary.lastGame?.consoleName || 'RA',
-      coverUrl,
-      earnedHardcore,
-      totalAchievements,
-      masteryPct,
-      lastPlayedLabel,
-    };
   }
 
   private async fetchAllIncompleteGames(

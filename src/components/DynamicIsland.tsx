@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type {
-  IslandEventPayload,
-  IslandPlacement,
   RetroHelperSnapshot,
   TrophyTier,
 } from '../shared/types';
@@ -22,6 +20,8 @@ import { InGameView } from './InGameView';
 import { ProfileTab } from './ProfileTab';
 import { FavoritesTab } from './FavoritesTab';
 import { NewsTab } from './NewsTab';
+import { useIslandEventQueue } from '../hooks/useIslandEventQueue';
+import { useIslandPlacement } from '../hooks/useIslandPlacement';
 
 interface DynamicIslandProps {
   snapshot: RetroHelperSnapshot;
@@ -58,49 +58,38 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
   const [activeTab, setActiveTab] = useState<IdleTab>('perfil');
   const [awardsOpen, setAwardsOpen] = useState(false);
   const [syncing, setSyncing] = useState(false);
-  const [livePlacement, setLivePlacement] = useState<IslandPlacement>(snapshot.placement);
-  const [isDragging, setIsDragging] = useState(false);
   const [highlightedNewsIds, setHighlightedNewsIds] = useState<Set<string>>(() => new Set());
-
-  // Sequential Event Queue (Capsule Vertical Toast when collapsed / Top Banner when expanded)
-  const [activeEvent, setActiveEvent] = useState<IslandEventPayload | null>(null);
-  const [eventIconSwapped, setEventIconSwapped] = useState(false);
-  const [eventBeat, setEventBeat] = useState<1 | 2>(1);
-
-  // Reverse spin on the normal 34px capsule right when closing an event
-  const [capsuleSpinState, setCapsuleSpinState] = useState<{
-    swapped: boolean;
-    kind: 'unlock' | 'missable' | 'radar_unavailable' | 'borderless_tip';
-    tier: TrophyTier;
-  }>({ swapped: false, kind: 'unlock', tier: 'gold' });
 
   const islandRef = useRef<HTMLDivElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const scrollAreaRef = useRef<HTMLDivElement | null>(null);
   const expandedRef = useRef(false);
-  const eventQueueRef = useRef<IslandEventPayload[]>([]);
-  const playingEventRef = useRef(false);
-  const timersRef = useRef<number[]>([]);
-  const hoveredRef = useRef(false);
 
-  // Pointer drag tracking refs
-  const pointerDownRef = useRef<{
-    pointerId: number;
-    startX: number;
-    startY: number;
-    pointerOffsetX: number;
-    islandWidth: number;
-  } | null>(null);
-  const draggingRef = useRef(false);
-  const suppressClickRef = useRef(false);
+  const {
+    activeEvent,
+    eventIconSwapped,
+    eventBeat,
+    capsuleSpinState,
+    enqueueEvent,
+    resetActiveEvent,
+  } = useIslandEventQueue(expandedRef);
+
+  const {
+    livePlacement,
+    setLivePlacement,
+    isDragging,
+    hoveredRef,
+    draggingRef,
+    suppressClickRef,
+    syncWindowInteractivity,
+    handleDragPointerDown,
+    handleDragPointerMove,
+    finishDragGesture,
+  } = useIslandPlacement(snapshot.placement, islandRef);
 
   useEffect(() => {
     expandedRef.current = expanded;
   }, [expanded]);
-
-  useEffect(() => {
-    setLivePlacement(snapshot.placement);
-  }, [snapshot.placement]);
 
   // One-time migration of legacy localStorage pins into SQLite
   useEffect(() => {
@@ -131,84 +120,19 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
     [snapshot.pinnedGameIds]
   );
 
-  const clearEventTimers = useCallback(() => {
-    for (const id of timersRef.current) {
-      window.clearTimeout(id);
-    }
-    timersRef.current = [];
-  }, []);
-
-  const syncWindowInteractivity = useCallback((isHover: boolean) => {
-    window.retroHelper?.setOverlayInteractive(isHover || draggingRef.current);
-  }, []);
-
   const collapseIsland = useCallback(() => {
     expandedRef.current = false;
     setExpanded(false);
     setSettingsOpen(false);
     setAwardsOpen(false);
     syncWindowInteractivity(hoveredRef.current);
-  }, [syncWindowInteractivity]);
-
-  const playNextQueuedEvent = useCallback(() => {
-    if (playingEventRef.current) return;
-    const next = eventQueueRef.current.shift();
-    if (!next) return;
-
-    playingEventRef.current = true;
-    clearEventTimers();
-
-    if (expandedRef.current) {
-      setActiveEvent(next);
-      const tBannerDone = window.setTimeout(() => {
-        setActiveEvent(null);
-        playingEventRef.current = false;
-        playNextQueuedEvent();
-      }, 5000);
-      timersRef.current.push(tBannerDone);
-      return;
-    }
-
-    setEventIconSwapped(false);
-    setEventBeat(1);
-    setActiveEvent(next);
-
-    const tSpin = window.setTimeout(() => {
-      setEventIconSwapped(true);
-    }, 35);
-
-    const tBeat2 = window.setTimeout(() => {
-      setEventBeat(2);
-    }, 2400);
-
-    const tDone = window.setTimeout(() => {
-      setCapsuleSpinState({
-        swapped: true,
-        kind: next.kind,
-        tier: next.tier,
-      });
-      setActiveEvent(null);
-      setEventIconSwapped(false);
-
-      const tReverse = window.setTimeout(() => {
-        setCapsuleSpinState((prev) => ({ ...prev, swapped: false }));
-        playingEventRef.current = false;
-        playNextQueuedEvent();
-      }, 40);
-      timersRef.current.push(tReverse);
-    }, 5300);
-
-    timersRef.current.push(tSpin, tBeat2, tDone);
-  }, [clearEventTimers]);
+  }, [hoveredRef, syncWindowInteractivity]);
 
   // Subscribe to IPC events from Electron Main
   useEffect(() => {
     if (!window.retroHelper) return;
 
-    const offEvent = window.retroHelper.onIslandEvent((payload) => {
-      eventQueueRef.current.push(payload);
-      playNextQueuedEvent();
-    });
+    const offEvent = window.retroHelper.onIslandEvent(enqueueEvent);
 
     const offPlacement = window.retroHelper.onPlacementChange((nextPlacement) => {
       setLivePlacement(nextPlacement);
@@ -225,9 +149,7 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
     });
 
     const offExpand = window.retroHelper.onExpandRequest((openCfg) => {
-      clearEventTimers();
-      playingEventRef.current = false;
-      setActiveEvent(null);
+      resetActiveEvent();
       expandedRef.current = true;
       setExpanded(true);
       if (openCfg) setSettingsOpen(true);
@@ -245,9 +167,7 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
         hoveredRef.current = false;
         window.retroHelper.blurOverlay();
       } else {
-        clearEventTimers();
-        playingEventRef.current = false;
-        setActiveEvent(null);
+        resetActiveEvent();
         expandedRef.current = true;
         setExpanded(true);
         window.retroHelper.focusOverlay();
@@ -261,7 +181,7 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
       offExpand();
       offToggle();
     };
-  }, [clearEventTimers, playNextQueuedEvent, syncWindowInteractivity]);
+  }, [draggingRef, enqueueEvent, hoveredRef, resetActiveEvent, setLivePlacement, syncWindowInteractivity]);
 
   const handleOpenIsland = () => {
     if (suppressClickRef.current) {
@@ -270,70 +190,11 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
     }
     if (expanded) return;
 
-    clearEventTimers();
-    playingEventRef.current = false;
-    setActiveEvent(null);
+    resetActiveEvent();
     expandedRef.current = true;
     setExpanded(true);
     window.retroHelper?.focusOverlay();
     syncWindowInteractivity(true);
-  };
-
-  const handleDragPointerDown = (e: React.PointerEvent<HTMLElement>) => {
-    if (e.button !== 0) return;
-    const target = e.target as HTMLElement | null;
-    if (target?.closest('[data-no-drag="true"]')) return;
-
-    const islandEl = islandRef.current;
-    if (!islandEl) return;
-
-    const rect = islandEl.getBoundingClientRect();
-    const islandScreenCenterX = window.screenX + rect.left + rect.width / 2;
-    const pointerOffsetX = e.screenX - islandScreenCenterX;
-
-    pointerDownRef.current = {
-      pointerId: e.pointerId,
-      startX: e.screenX,
-      startY: e.screenY,
-      pointerOffsetX,
-      islandWidth: rect.width,
-    };
-
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {
-      // Ignore if pointer capture is unavailable
-    }
-  };
-
-  const handleDragPointerMove = (e: React.PointerEvent<HTMLElement>) => {
-    const down = pointerDownRef.current;
-    if (!down || down.pointerId !== e.pointerId) return;
-
-    if (!draggingRef.current) {
-      const dist = Math.hypot(e.screenX - down.startX, e.screenY - down.startY);
-      if (dist >= 5) {
-        draggingRef.current = true;
-        suppressClickRef.current = true;
-        setIsDragging(true);
-        window.retroHelper?.startWindowDrag(down.pointerOffsetX, down.islandWidth);
-      }
-    }
-  };
-
-  const finishDragGesture = (e: React.PointerEvent<HTMLElement>) => {
-    const down = pointerDownRef.current;
-    if (!down || down.pointerId !== e.pointerId) return;
-    pointerDownRef.current = null;
-
-    if (draggingRef.current) {
-      draggingRef.current = false;
-      setIsDragging(false);
-      window.retroHelper?.endWindowDrag();
-      window.setTimeout(() => {
-        suppressClickRef.current = false;
-      }, 120);
-    }
   };
 
   const handleSyncNow = async () => {
