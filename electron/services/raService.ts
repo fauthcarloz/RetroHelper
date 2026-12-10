@@ -65,6 +65,18 @@ const SETTING_DOCK_EDGE = 'ui_dock_edge';
 const SETTING_ANCHOR_X = 'ui_anchor_x_ratio';
 const SETTING_DISPLAY_ID = 'ui_display_id';
 
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  let timer: NodeJS.Timeout | null = null;
+  const timeoutPromise = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(`Timeout (${timeoutMs}ms) excedido em ${label}.`));
+    }, timeoutMs);
+  });
+  return Promise.race([promise, timeoutPromise]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
+
 interface CachedSnapshotPayload {
   lastSyncAt: number | null;
   lastGame: LastPlayedGameSummary | null;
@@ -196,13 +208,13 @@ export class RetroHelperCoordinator {
 
   public getOpacity(): number {
     const raw = this.db.getSetting(SETTING_OPACITY);
-    const parsed = raw ? Number(raw) : 0.86;
-    if (!Number.isFinite(parsed)) return 0.86;
+    const parsed = raw ? Number(raw) : 0.92;
+    if (!Number.isFinite(parsed)) return 0.92;
     return Math.min(0.96, Math.max(0.45, parsed));
   }
 
   public setOpacity(opacity: number): RetroHelperSnapshot {
-    const clamped = Math.min(0.96, Math.max(0.45, Number(opacity) || 0.86));
+    const clamped = Math.min(0.96, Math.max(0.45, Number(opacity) || 0.92));
     this.db.setSetting(SETTING_OPACITY, clamped.toFixed(2));
     const snap = this.getSnapshot();
     this.onSnapshotChange(snap);
@@ -530,11 +542,15 @@ export class RetroHelperCoordinator {
         this.cachedGameProgress !== null &&
         now - this.lastSummaryFullFetchAt < 60_000;
 
-      const summary = await getUserSummary(auth, {
-        username: creds.username,
-        recentGamesCount: isLeanFastTick ? 1 : 10,
-        recentAchievementsCount: isLeanFastTick ? 0 : 8,
-      });
+      const summary = await withTimeout(
+        getUserSummary(auth, {
+          username: creds.username,
+          recentGamesCount: isLeanFastTick ? 1 : 10,
+          recentAchievementsCount: isLeanFastTick ? 0 : 8,
+        }),
+        15_000,
+        'getUserSummary'
+      );
 
       if (!isLeanFastTick) {
         this.lastSummaryFullFetchAt = now;
@@ -577,10 +593,14 @@ export class RetroHelperCoordinator {
 
         const gameProgress = canReuseGameProgress
           ? this.cachedGameProgress!.data
-          : await getGameInfoAndUserProgress(auth, {
-              gameId: targetGameId,
-              username: creds.username,
-            });
+          : await withTimeout(
+              getGameInfoAndUserProgress(auth, {
+                gameId: targetGameId,
+                username: creds.username,
+              }),
+              15_000,
+              'getGameInfoAndUserProgress'
+            );
 
         if (!canReuseGameProgress) {
           gameProgressChanged = true;
@@ -620,7 +640,7 @@ export class RetroHelperCoordinator {
 
       // Refresh news, awards & Want to Play list every 15 minutes
       if (now - this.lastFeedFetchAt > 15 * 60 * 1000) {
-        await this.refreshFeeds(auth, creds.username, summary);
+        await withTimeout(this.refreshFeeds(auth, creds.username, summary), 25_000, 'refreshFeeds');
         this.lastFeedFetchAt = now;
       }
 

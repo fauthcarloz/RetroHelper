@@ -152,16 +152,13 @@ export function NewsTab({
                   : 'Nenhuma notícia oficial carregada no momento.'}
               </p>
             ) : (
-              <div className="mt-2">
-                {officialNews.map((item, idx) => (
+              <div className="mt-2 rh-row-list">
+                {officialNews.map((item) => (
                   <button
                     key={item.id}
                     type="button"
                     onClick={() => item.url && window.retroHelper?.openExternalUrl(item.url)}
                     className="rh-list-row w-full -mx-1.5 px-1.5 py-2 text-left cursor-pointer space-y-0.5"
-                    style={{
-                      borderTop: idx > 0 ? '1px solid var(--line)' : undefined,
-                    }}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5 min-w-0">
@@ -239,16 +236,13 @@ export function NewsTab({
                   : 'Nenhum lançamento recente disponível para este filtro.'}
               </p>
             ) : (
-              <div className="mt-2">
-                {filteredNewSets.map((item, idx) => (
+              <div className="mt-2 rh-row-list">
+                {filteredNewSets.map((item) => (
                   <button
                     key={item.id}
                     type="button"
                     onClick={() => item.url && window.retroHelper?.openExternalUrl(item.url)}
                     className="rh-list-row group/row relative overflow-hidden w-full flex items-center gap-2.5 -mx-1.5 px-1.5 py-2 text-left cursor-pointer"
-                    style={{
-                      borderTop: idx > 0 ? '1px solid var(--line)' : undefined,
-                    }}
                   >
                     {item.iconUrl && (
                       <div
@@ -327,16 +321,13 @@ export function NewsTab({
                   : 'Nenhum jogo que você já jogou teve revisão recente.'}
               </p>
             ) : (
-              <div className="mt-2">
-                {playedRevisions.map((item, idx) => (
+              <div className="mt-2 rh-row-list">
+                {playedRevisions.map((item) => (
                   <button
                     key={item.id}
                     type="button"
                     onClick={() => item.url && window.retroHelper?.openExternalUrl(item.url)}
                     className="rh-list-row group/row relative overflow-hidden w-full flex items-center gap-2.5 -mx-1.5 px-1.5 py-2 text-left cursor-pointer"
-                    style={{
-                      borderTop: idx > 0 ? '1px solid var(--line)' : undefined,
-                    }}
                   >
                     {item.iconUrl && (
                       <div
@@ -424,16 +415,13 @@ export function NewsTab({
                   : 'Nenhum jogo da sua lista Quero Jogar está com set em desenvolvimento no momento.'}
               </p>
             ) : (
-              <div className="mt-2">
-                {favoriteWip.map((item, idx) => (
+              <div className="mt-2 rh-row-list">
+                {favoriteWip.map((item) => (
                   <button
                     key={item.id}
                     type="button"
                     onClick={() => item.url && window.retroHelper?.openExternalUrl(item.url)}
                     className="rh-list-row group/row relative overflow-hidden w-full flex items-center gap-2.5 -mx-1.5 px-1.5 py-2 text-left cursor-pointer"
-                    style={{
-                      borderTop: idx > 0 ? '1px solid var(--line)' : undefined,
-                    }}
                   >
                     {item.iconUrl && (
                       <div
@@ -457,7 +445,7 @@ export function NewsTab({
                         </div>
                         <span
                           className="mono inline-flex items-center gap-1 text-[10px] shrink-0"
-                          style={{ color: '#7dd3fc' }}
+                          style={{ color: item.isRevision ? 'var(--amber)' : 'var(--accent)' }}
                         >
                           <svg
                             width={9}

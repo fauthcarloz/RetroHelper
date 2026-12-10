@@ -25,10 +25,20 @@ export function useIslandPlacement(
   const pointerDownRef = useRef<PointerDownState | null>(null);
   const draggingRef = useRef(false);
   const suppressClickRef = useRef(false);
+  const suppressTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     setLivePlacement(initialPlacement);
   }, [initialPlacement]);
+
+  useEffect(() => {
+    return () => {
+      if (suppressTimerRef.current !== null) {
+        window.clearTimeout(suppressTimerRef.current);
+        suppressTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const syncWindowInteractivity = useCallback((isHover: boolean) => {
     window.retroHelper?.setOverlayInteractive(isHover || draggingRef.current);
@@ -88,7 +98,11 @@ export function useIslandPlacement(
       draggingRef.current = false;
       setIsDragging(false);
       window.retroHelper?.endWindowDrag();
-      window.setTimeout(() => {
+      if (suppressTimerRef.current !== null) {
+        window.clearTimeout(suppressTimerRef.current);
+      }
+      suppressTimerRef.current = window.setTimeout(() => {
+        suppressTimerRef.current = null;
         suppressClickRef.current = false;
       }, 120);
     }

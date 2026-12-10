@@ -131,13 +131,21 @@ export class LocalDatabase {
   }
 
   public markNewsIdsRead(newsIds: string[]): void {
+    if (newsIds.length === 0) return;
     const stmt = this.db.prepare(`
       INSERT OR IGNORE INTO news_seen (news_id, read_at)
       VALUES (?, ?)
     `);
     const now = Date.now();
-    for (const id of newsIds) {
-      stmt.run(id, now);
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      for (const id of newsIds) {
+        stmt.run(id, now);
+      }
+      this.db.exec('COMMIT');
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
     }
   }
 
@@ -167,15 +175,25 @@ export class LocalDatabase {
   }
 
   public seedPinnedGames(gameIds: number[]): number[] {
+    if (gameIds.length === 0) {
+      return this.getPinnedGameIds();
+    }
     const stmt = this.db.prepare(
       'INSERT OR IGNORE INTO pinned_games (game_id, pinned_at) VALUES (?, ?)'
     );
     const now = Date.now();
-    for (let i = 0; i < gameIds.length; i++) {
-      const id = Number(gameIds[i]);
-      if (Number.isFinite(id) && id > 0) {
-        stmt.run(id, now - i);
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      for (let i = 0; i < gameIds.length; i++) {
+        const id = Number(gameIds[i]);
+        if (Number.isFinite(id) && id > 0) {
+          stmt.run(id, now - i);
+        }
       }
+      this.db.exec('COMMIT');
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
     }
     return this.getPinnedGameIds();
   }

@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { RetroHelperSnapshot } from '../shared/types';
 import { getProgressTrophyTierInfo } from '../shared/trophy';
-import { GameIcon } from './GameIcon';
+import { FALLBACK_BADGE_SVG, GameIcon } from './GameIcon';
 import { TrophyIcon } from './TrophyIcon';
 import {
   ChevronIcon,
@@ -173,6 +173,11 @@ export function ProfileTab({
                   alt={snapshot.profile.username}
                   width={42}
                   height={42}
+                  onError={(e) => {
+                    if (e.currentTarget.src !== FALLBACK_BADGE_SVG) {
+                      e.currentTarget.src = FALLBACK_BADGE_SVG;
+                    }
+                  }}
                   className="w-[42px] h-[42px] rounded-md object-cover block"
                 />
               </div>
@@ -312,6 +317,11 @@ export function ProfileTab({
                               alt={aw.title}
                               width={40}
                               height={40}
+                              onError={(e) => {
+                                if (e.currentTarget.src !== FALLBACK_BADGE_SVG) {
+                                  e.currentTarget.src = FALLBACK_BADGE_SVG;
+                                }
+                              }}
                               className="rh-badge-icon relative w-10 h-10 rounded-md object-cover"
                             />
                           </button>
@@ -336,7 +346,7 @@ export function ProfileTab({
           aria-label="Último jogo"
         >
           <div className="flex items-center justify-between text-[11px]">
-            <span className="font-medium" style={{ color: 'var(--ink-2)' }}>
+            <span className="font-semibold" style={{ color: 'var(--ink)' }}>
               Último jogo
             </span>
           </div>
@@ -417,8 +427,8 @@ export function ProfileTab({
         >
           <summary className="list-none flex items-center justify-between text-[11px] cursor-pointer select-none">
             <span
-              className="inline-flex items-center gap-1.5 font-medium"
-              style={{ color: 'var(--ink-2)' }}
+              className="inline-flex items-center gap-1.5 font-semibold"
+              style={{ color: 'var(--ink)' }}
             >
               <SectionChevron />
               <span>Tempo jogado</span>
@@ -491,16 +501,16 @@ export function ProfileTab({
         >
           <summary className="list-none flex items-center justify-between text-[11px] cursor-pointer select-none">
             <span
-              className="inline-flex items-center gap-1.5 font-medium"
-              style={{ color: 'var(--ink-2)' }}
+              className="inline-flex items-center gap-1.5 font-semibold"
+              style={{ color: 'var(--ink)' }}
             >
               <SectionChevron />
               <span>Últimas conquistas</span>
             </span>
           </summary>
 
-          <div className="mt-1">
-            {snapshot.recentAchievements.map((ach, idx) => {
+          <div className="mt-1.5 rh-row-list">
+            {snapshot.recentAchievements.map((ach) => {
               const itemKey = `${ach.gameId}-${ach.id}`;
               const isItemOpen = expandedRecentKey === itemKey;
               const { text: descText, truncated: isTruncated } = truncateDescription(
@@ -513,9 +523,6 @@ export function ProfileTab({
                   className={`rh-list-row group/row relative overflow-hidden -mx-1.5 ${
                     isItemOpen ? 'is-open' : ''
                   }`}
-                  style={{
-                    borderTop: idx > 0 ? '1px solid var(--line)' : undefined,
-                  }}
                 >
                   {ach.badgeUrl && (
                     <div
@@ -542,6 +549,11 @@ export function ProfileTab({
                       alt={ach.title}
                       width={30}
                       height={30}
+                      onError={(e) => {
+                        if (e.currentTarget.src !== FALLBACK_BADGE_SVG) {
+                          e.currentTarget.src = FALLBACK_BADGE_SVG;
+                        }
+                      }}
                       className="relative w-[30px] h-[30px] rounded-md object-cover shrink-0"
                     />
                     <div className="relative min-w-0 flex-1">
@@ -601,8 +613,8 @@ export function ProfileTab({
         >
           <summary className="list-none flex items-center justify-between text-[11px] cursor-pointer select-none">
             <span
-              className="inline-flex items-center gap-1.5 font-medium"
-              style={{ color: 'var(--ink-2)' }}
+              className="inline-flex items-center gap-1.5 font-semibold"
+              style={{ color: 'var(--ink)' }}
             >
               <SectionChevron />
               <span>Incompletos para finalizar</span>
@@ -627,13 +639,13 @@ export function ProfileTab({
             />
           )}
 
-          <div className="mt-1.5">
+          <div className="mt-1.5 rh-row-list">
             {filteredIncompleteGames.length === 0 ? (
               <p className="text-[11px] py-2 text-center" style={{ color: 'var(--ink-3)' }}>
                 Nenhum jogo encontrado com esse filtro.
               </p>
             ) : (
-              filteredIncompleteGames.map((inc, idx) => {
+              filteredIncompleteGames.map((inc) => {
                 const isPinned = pinnedSet.has(inc.gameId);
                 const isItemOpen = expandedIncompleteId === inc.gameId;
                 return (
@@ -642,9 +654,6 @@ export function ProfileTab({
                     className={`rh-list-row group/row relative overflow-hidden -mx-1.5 ${
                       isItemOpen ? 'is-open' : ''
                     }`}
-                    style={{
-                      borderTop: idx > 0 ? '1px solid var(--line)' : undefined,
-                    }}
                   >
                     {inc.iconUrl && (
                       <div

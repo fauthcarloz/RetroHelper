@@ -145,7 +145,7 @@ export function FavoritesTab({
           {suggestedFavorite && (
             <section className="space-y-2" aria-label="Sugestão para começar agora">
               <div className="flex items-center justify-between text-[11px]">
-                <span className="font-medium" style={{ color: 'var(--ink)' }}>
+                <span className="font-semibold" style={{ color: 'var(--ink)' }}>
                   Para começar agora
                 </span>
                 {favorites.length > 1 && (
@@ -236,8 +236,8 @@ export function FavoritesTab({
           >
             <summary className="list-none flex items-center justify-between text-[11px] cursor-pointer select-none">
               <span
-                className="inline-flex items-center gap-1.5 font-medium"
-                style={{ color: 'var(--ink-2)' }}
+                className="inline-flex items-center gap-1.5 font-semibold"
+                style={{ color: 'var(--ink)' }}
               >
                 <SectionChevron />
                 <span>Todos os favoritos</span>
@@ -262,7 +262,7 @@ export function FavoritesTab({
               />
             )}
 
-            <div className="mt-1.5">
+            <div className="mt-1.5 rh-row-list">
               {filteredFavorites.length === 0 ? (
                 <p
                   className="text-[11px] py-3 text-center"
@@ -271,7 +271,7 @@ export function FavoritesTab({
                   Nenhum favorito encontrado com esse filtro.
                 </p>
               ) : (
-                filteredFavorites.map((fav, idx) => {
+                filteredFavorites.map((fav) => {
                   const isPinned = pinnedSet.has(fav.gameId);
                   const isItemOpen = expandedFavoriteId === fav.gameId;
                   const synopsisText = synopsisByGameId[fav.gameId];
@@ -283,9 +283,6 @@ export function FavoritesTab({
                       className={`rh-list-row group/row relative overflow-hidden -mx-1.5 ${
                         isItemOpen ? 'is-open' : ''
                       }`}
-                      style={{
-                        borderTop: idx > 0 ? '1px solid var(--line)' : undefined,
-                      }}
                     >
                       {fav.iconUrl && (
                         <div

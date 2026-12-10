@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MutableRefObject } from 'react';
 import type { IslandEventPayload, TrophyTier } from '../shared/types';
 
@@ -32,6 +32,12 @@ export function useIslandEventQueue(expandedRef: MutableRefObject<boolean>) {
     }
     timersRef.current = [];
   }, []);
+
+  useEffect(() => {
+    return () => {
+      clearEventTimers();
+    };
+  }, [clearEventTimers]);
 
   const resetActiveEvent = useCallback(() => {
     clearEventTimers();

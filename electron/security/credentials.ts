@@ -70,9 +70,14 @@ export async function loadCredentials(db: LocalDatabase): Promise<StoredCredenti
         return null;
       }
       const buf = Buffer.from(storedSecret.slice('dpapi:'.length), 'base64');
-      let decrypted = await safeStorage.decryptStringAsync(buf);
+      const decrypted = await safeStorage.decryptStringAsync(buf);
       if (decrypted.shouldReEncrypt) {
-        decrypted = await safeStorage.decryptStringAsync(buf);
+        try {
+          const reEncrypted = safeStorage.encryptString(decrypted.result).toString('base64');
+          db.setSetting(KEY_API_SECRET, `dpapi:${reEncrypted}`);
+        } catch {
+          // Non-fatal: still return the decrypted key for this session
+        }
       }
       return { username, webApiKey: decrypted.result };
     }

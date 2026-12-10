@@ -1,5 +1,13 @@
 import { useEffect, useState } from 'react';
 
+export const FALLBACK_BADGE_SVG = `data:image/svg+xml;utf8,${encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+    <rect width="64" height="64" rx="12" fill="#121817"/>
+    <rect x="4" y="4" width="56" height="56" rx="9" fill="none" stroke="#52e09d" stroke-opacity="0.35" stroke-width="2"/>
+    <text x="32" y="38" text-anchor="middle" fill="#52e09d" font-family="ui-monospace,Consolas,monospace" font-weight="700" font-size="18">RA</text>
+  </svg>`
+)}`;
+
 interface GameIconProps {
   src?: string | null;
   alt?: string;

@@ -174,7 +174,7 @@ export function InGameView({ game }: InGameViewProps) {
         className="group pt-1 space-y-2"
       >
         <summary className="list-none flex items-center justify-between text-[11px] gap-2 cursor-pointer select-none">
-          <span className="inline-flex items-center gap-1.5 font-medium" style={{ color: 'var(--ink-2)' }}>
+          <span className="inline-flex items-center gap-1.5 font-semibold" style={{ color: 'var(--ink)' }}>
             <SectionChevron />
             <span>
               Conquistas pendentes ({filteredAchievements.length}

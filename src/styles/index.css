@@ -13,11 +13,11 @@
   --amber-soft: rgba(229, 154, 70, 0.15);
   --amber-line: rgba(229, 154, 70, 0.45);
   --ink: #f6faf8;
-  --ink-2: rgba(240, 247, 243, 0.94);
-  --ink-3: rgba(218, 230, 224, 0.78);
-  --line: rgba(255, 255, 255, 0.12);
-  --row: rgba(255, 255, 255, 0.055);
-  --row-hover: rgba(255, 255, 255, 0.1);
+  --ink-2: rgba(224, 236, 230, 0.74);
+  --ink-3: rgba(190, 206, 198, 0.5);
+  --line: rgba(255, 255, 255, 0.085);
+  --row: rgba(255, 255, 255, 0.045);
+  --row-hover: rgba(255, 255, 255, 0.085);
 
   /* Superfícies únicas */
   --panel: #252c2a;
@@ -64,19 +64,20 @@ body,
 
 /* Dynamic Island Shell */
 .dynamic-island {
-  --island-alpha: 0.9;
+  --island-alpha: 0.92;
+  --surface-alpha: min(0.985, calc(var(--island-alpha) * 0.72 + 0.25));
 
-  background-color: rgba(16, 20, 22, calc(var(--island-alpha) * 0.94 * var(--glass)));
+  background-color: rgba(13, 17, 19, calc(var(--surface-alpha) * var(--glass)));
   background-image:
     radial-gradient(
-      120% 70% at 50% 0%,
+      120% 65% at 50% 0%,
       color-mix(in srgb, var(--island-tint) calc(var(--glass) * 100%), transparent) 0%,
-      transparent 68%
+      transparent 70%
     ),
     linear-gradient(
-      165deg var(--in-oklab),
-      rgba(36, 44, 48, calc(var(--island-alpha) * 0.9 * var(--glass))) 0%,
-      rgba(13, 17, 20, calc(var(--island-alpha) * 0.97 * var(--glass))) 100%
+      168deg var(--in-oklab),
+      rgba(28, 35, 38, calc(min(0.98, var(--surface-alpha) * 0.96) * var(--glass))) 0%,
+      rgba(11, 15, 17, calc(min(0.99, var(--surface-alpha) * 1.02) * var(--glass))) 100%
     );
   backdrop-filter: blur(calc(22px * var(--glass))) saturate(calc(100% + 50% * var(--glass)));
   -webkit-backdrop-filter: blur(calc(22px * var(--glass))) saturate(calc(100% + 50% * var(--glass)));
@@ -196,7 +197,9 @@ body,
 
 .dynamic-island.is-idle-ps2-sway .rh-wordmark {
   transform-style: preserve-3d;
-  filter: drop-shadow(0 4px 8px rgba(82, 224, 157, 0.28));
+  filter:
+    drop-shadow(0 2px 3px rgba(0, 0, 0, 0.75))
+    drop-shadow(0 4px 10px rgba(212, 155, 26, 0.26));
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -291,9 +294,11 @@ body,
   block-size: var(--expanded-height, 468px);
   max-block-size: 468px;
   border-radius: 18px;
+  border-color: rgba(255, 255, 255, 0.13);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.24),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.35);
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.45),
+    0 4px 12px rgba(0, 0, 0, 0.42);
 }
 
 /* Subtle amber pulse on collapsed capsule when missables exist in current area */
@@ -423,13 +428,13 @@ body,
   min-width: 0;
   overflow: hidden;
   opacity: 0;
-  font-family: "OCR A Extended", "Cascadia Code", "Consolas", monospace;
+  font-family: "Segoe UI Variable Display", "Segoe UI Semibold", "Inter", system-ui, sans-serif;
   font-size: 12.5px;
-  font-weight: 400;
+  font-weight: 700;
   line-height: 1;
-  letter-spacing: -0.02em;
+  letter-spacing: 0.01em;
   color: var(--ink);
-  translate: 0 var(--wm-text-shift, 1.5px);
+  translate: 0 0.5px;
   transition: opacity 0.16s ease;
 }
 
@@ -674,6 +679,12 @@ body,
 }
 
 /* Tactile glass hover for list rows */
+.rh-row-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
 .rh-list-row {
   border-radius: 9px;
   transition: background-color 140ms ease, box-shadow 140ms ease;
@@ -844,10 +855,12 @@ summary:active {
 }
 
 /* Native <details> Accordion */
-.rh-accordion details {
-  border-bottom: 1px solid var(--line);
+.rh-accordion {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
-.rh-accordion details:last-child {
+.rh-accordion details {
   border-bottom: none;
 }
 .rh-accordion summary {
@@ -997,7 +1010,7 @@ summary:active {
 
 .rh-dropdown-menu {
   scrollbar-width: none;
-  background: rgba(34, 42, 46, 0.62);
+  background: rgba(17, 22, 24, 0.96);
   backdrop-filter: blur(26px) saturate(160%);
   -webkit-backdrop-filter: blur(26px) saturate(160%);
   border-color: rgba(255, 255, 255, 0.16);
@@ -1072,9 +1085,11 @@ summary:active {
   transform: translateY(-1.5px) scale(1.08);
 }
 
-.rh-badge-item:hover .rh-badge-icon,
-.rh-badge-item:focus-visible .rh-badge-icon {
-  animation: rh-badge-alive 1.9s ease-in-out infinite;
+@media (prefers-reduced-motion: no-preference) {
+  .rh-badge-item:hover .rh-badge-icon,
+  .rh-badge-item:focus-visible .rh-badge-icon {
+    animation: rh-badge-alive 1.9s ease-in-out infinite;
+  }
 }
 
 .rh-awards-collapse {

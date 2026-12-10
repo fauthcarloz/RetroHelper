@@ -6,6 +6,7 @@ import {
 } from '@retroachievements/api';
 import type { LocalDatabase } from '../db/database';
 import type { FavoriteGameItem, NewsItem } from '../../src/shared/types';
+import { sanitizeExternalImageUrl } from '../security/urlSafety';
 
 export const RA_MEDIA_BASE = 'https://media.retroachievements.org';
 
@@ -84,11 +85,17 @@ function decodeXmlEntities(text: string): string {
 }
 
 function normalizeImageUrl(rawUrl: string): string {
-  const clean = rawUrl.trim().replace(/&amp;/g, '&');
-  if (clean.startsWith('http://') || clean.startsWith('https://')) return clean;
-  if (clean.startsWith('//')) return `https:${clean}`;
-  if (clean.startsWith('/')) return `https://retroachievements.org${clean}`;
-  return `${RA_MEDIA_BASE}/${clean}`;
+  return sanitizeExternalImageUrl(rawUrl, RA_MEDIA_BASE);
+}
+
+function setCappedMap<K, V>(map: Map<K, V>, key: K, value: V, maxSize = 200): void {
+  if (map.size >= maxSize && !map.has(key)) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey !== undefined) {
+      map.delete(oldestKey);
+    }
+  }
+  map.set(key, value);
 }
 
 export class RaNewsService {
@@ -123,8 +130,10 @@ export class RaNewsService {
 
       if (match?.[1]) {
         const normalized = normalizeImageUrl(match[1]);
-        this.newsImageCache.set(pageUrl, normalized);
-        return normalized;
+        if (normalized) {
+          setCappedMap(this.newsImageCache, pageUrl, normalized);
+          return normalized;
+        }
       }
     } catch {
       // Silent fallback
@@ -135,12 +144,19 @@ export class RaNewsService {
   }
 
   public async fetchOfficialRaNews(): Promise<NewsItem[]> {
-    const res = await fetch('https://retroachievements.org/rss-news', {
-      headers: { 'User-Agent': 'RetroHelper/1.0' },
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-
-    const xml = await res.text();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    let xml = '';
+    try {
+      const res = await fetch('https://retroachievements.org/rss-news', {
+        signal: controller.signal,
+        headers: { 'User-Agent': 'RetroHelper/1.0' },
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      xml = await res.text();
+    } finally {
+      clearTimeout(timer);
+    }
     const itemMatches = xml.match(/<item>[\s\S]*?<\/item>/gi) ?? [];
     const parsedEntries: Array<{
       newsId: string;
@@ -257,7 +273,7 @@ export class RaNewsService {
         const achievementsCount = Number(info.numAchievements) || rawAchs.length;
         const pointsTotal = rawAchs.reduce((acc, a) => acc + (Number(a.points) || 0), 0);
         if (achievementsCount > 0) {
-          this.gameMetaCache.set(gid, { achievementsCount, pointsTotal });
+          setCappedMap(this.gameMetaCache, gid, { achievementsCount, pointsTotal });
         }
       })
     );

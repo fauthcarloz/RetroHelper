@@ -6,7 +6,7 @@ import type {
 import { getTrophyTierInfo } from '../shared/trophy';
 import { getConsoleTheme } from '../shared/consoleTheme';
 import { RhWordmark } from './RhLogo';
-import { GameIcon } from './GameIcon';
+import { FALLBACK_BADGE_SVG, GameIcon } from './GameIcon';
 import {
   IconSpinBox,
   MissableAlertIcon,
@@ -126,6 +126,9 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
     setExpanded(false);
     setSettingsOpen(false);
     setAwardsOpen(false);
+    if (!hoveredRef.current) {
+      setIdleHovered(false);
+    }
     syncWindowInteractivity(hoveredRef.current);
   }, [hoveredRef, syncWindowInteractivity]);
 
@@ -146,6 +149,7 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
       setSettingsOpen(false);
       setAwardsOpen(false);
       hoveredRef.current = false;
+      setIdleHovered(false);
       syncWindowInteractivity(false);
     });
 
@@ -166,6 +170,7 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
         setSettingsOpen(false);
         setAwardsOpen(false);
         hoveredRef.current = false;
+        setIdleHovered(false);
         window.retroHelper.blurOverlay();
       } else {
         resetActiveEvent();
@@ -532,6 +537,11 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
                     width={38}
                     height={38}
                     draggable={false}
+                    onError={(e) => {
+                      if (e.currentTarget.src !== FALLBACK_BADGE_SVG) {
+                        e.currentTarget.src = FALLBACK_BADGE_SVG;
+                      }
+                    }}
                     className="w-full h-full object-cover"
                   />
                 </div>
@@ -696,8 +706,16 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
             onPointerCancel={finishDragGesture}
             onLostPointerCapture={finishDragGesture}
             className={`grid grid-cols-[1fr_auto_1fr] items-center gap-2 px-3.5 h-10 shrink-0 select-none ${
-              isDragging ? 'cursor-grabbing' : 'cursor-grab'
-            }`}
+              settingsOpen || isPlaying
+                ? dockEdge === 'bottom'
+                  ? 'border-t'
+                  : 'border-b'
+                : ''
+            } ${isDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
+            style={{
+              background: 'rgba(0, 0, 0, 0.16)',
+              borderColor: settingsOpen || isPlaying ? 'var(--line)' : undefined,
+            }}
           >
             <span
               className="inline-flex items-center gap-1.5 text-[11px] font-medium min-w-0 truncate justify-self-start"
@@ -756,26 +774,20 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
           {/* HORIZONTAL TABS */}
           {!settingsOpen && !isPlaying && (
             <nav
-              className="grid grid-cols-3 shrink-0 px-2"
+              className={`grid grid-cols-3 shrink-0 px-2 ${
+                dockEdge === 'bottom' ? 'border-t' : 'border-b'
+              }`}
+              style={{
+                borderColor: 'var(--line)',
+                background: 'rgba(0, 0, 0, 0.16)',
+              }}
               aria-label="Seções do RetroHelper"
             >
               {(
                 [
                   { id: 'perfil', label: 'Perfil' },
-                  {
-                    id: 'favoritos',
-                    label:
-                      snapshot.favorites.length > 0
-                        ? `Favoritos (${snapshot.favorites.length})`
-                        : 'Favoritos',
-                  },
-                  {
-                    id: 'novidades',
-                    label:
-                      snapshot.news.length > 0
-                        ? `Novidades (${snapshot.news.length})`
-                        : 'Novidades',
-                  },
+                  { id: 'favoritos', label: 'Favoritos' },
+                  { id: 'novidades', label: 'Novidades' },
                 ] as Array<{ id: IdleTab; label: string }>
               ).map((tab) => {
                 const isActive = activeTab === tab.id;
@@ -844,12 +856,28 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
                       </svg>
                     )}
                     <span className="truncate">{tab.label}</span>
+                    {tab.id === 'favoritos' && snapshot.favorites.length > 0 && (
+                      <span
+                        className="mono text-[9.5px] leading-none px-1.5 py-0.5 rounded-full shrink-0"
+                        style={{
+                          background: isActive ? 'var(--accent-soft)' : 'rgba(255, 255, 255, 0.06)',
+                          color: isActive ? 'var(--accent)' : 'var(--ink-3)',
+                        }}
+                      >
+                        {snapshot.favorites.length}
+                      </span>
+                    )}
                     {tab.id === 'novidades' && snapshot.unreadCount > 0 && (
                       <span
-                        className="w-1.5 h-1.5 rounded-full shrink-0"
-                        style={{ background: 'var(--amber)' }}
-                        aria-label="Novidades não lidas"
-                      />
+                        className="mono text-[9.5px] leading-none px-1.5 py-0.5 rounded-full shrink-0 font-semibold"
+                        style={{
+                          background: 'var(--amber-soft)',
+                          color: 'var(--amber)',
+                        }}
+                        aria-label={`${snapshot.unreadCount} novidades não lidas`}
+                      >
+                        {snapshot.unreadCount}
+                      </span>
                     )}
                     {isActive && (
                       <span
@@ -891,6 +919,11 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
                 alt=""
                 width={28}
                 height={28}
+                onError={(e) => {
+                  if (e.currentTarget.src !== FALLBACK_BADGE_SVG) {
+                    e.currentTarget.src = FALLBACK_BADGE_SVG;
+                  }
+                }}
                 className="w-7 h-7 rounded-md object-cover shrink-0"
               />
               <div className="min-w-0 flex-1">

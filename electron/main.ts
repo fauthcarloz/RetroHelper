@@ -18,6 +18,7 @@ import { LocalDatabase } from './db/database';
 import { EmulatorWatcher } from './services/emulatorWatcher';
 import { RetroHelperCoordinator } from './services/raService';
 import { ensureRhTrayIconFiles } from './trayIcon';
+import { isAllowedExternalRaUrl } from './security/urlSafety';
 import type {
   ConnectAccountPayload,
   DemoScenarioKey,
@@ -149,12 +150,20 @@ async function getGameSynopsisFromWiki(title: string, consoleName?: string): Pro
     for (const candidate of candidates) {
       const extract = await fetchWikiExtract(lang, candidate);
       if (extract) {
+        if (synopsisCache.size >= 200) {
+          const oldestKey = synopsisCache.keys().next().value;
+          if (oldestKey !== undefined) synopsisCache.delete(oldestKey);
+        }
         synopsisCache.set(cacheKey, extract);
         return extract;
       }
     }
   }
 
+  if (synopsisCache.size >= 200) {
+    const oldestKey = synopsisCache.keys().next().value;
+    if (oldestKey !== undefined) synopsisCache.delete(oldestKey);
+  }
   synopsisCache.set(cacheKey, null);
   return null;
 }
@@ -294,7 +303,7 @@ function createOverlayWindow(
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
       spellcheck: false,
     },
   });
@@ -319,10 +328,17 @@ function createOverlayWindow(
 
   // Open any external RetroAchievements links safely in the default browser
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('https://retroachievements.org')) {
+    if (isAllowedExternalRaUrl(url)) {
       void shell.openExternal(url);
     }
     return { action: 'deny' };
+  });
+
+  win.webContents.on('will-navigate', (event, navigationUrl) => {
+    if (devServerUrl && navigationUrl.startsWith(devServerUrl)) {
+      return;
+    }
+    event.preventDefault();
   });
 
   if (devServerUrl) {
@@ -634,8 +650,8 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.on('rh:open-external', (_event, rawUrl: string) => {
-    if (typeof rawUrl === 'string' && rawUrl.startsWith('https://retroachievements.org')) {
-      void shell.openExternal(rawUrl);
+    if (isAllowedExternalRaUrl(rawUrl)) {
+      void shell.openExternal(rawUrl.trim());
     }
   });
 
