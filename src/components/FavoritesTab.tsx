@@ -176,8 +176,24 @@ export function FavoritesTab({
                 )}
               </div>
 
-              <div className="space-y-2">
-                <div className="flex items-center gap-2.5">
+              <div
+                className="group/suggest relative overflow-hidden rounded-lg -mx-1.5 px-1.5 py-2 space-y-2"
+              >
+                {suggestedFavorite.iconUrl && (
+                  <div
+                    aria-hidden="true"
+                    className="absolute -inset-4 bg-cover bg-center blur-xl opacity-0 group-hover/suggest:opacity-30 scale-115 transition-opacity duration-200 pointer-events-none"
+                    style={{
+                      backgroundImage: `url("${suggestedFavorite.iconUrl}")`,
+                      maskImage:
+                        'linear-gradient(135deg, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.15) 85%)',
+                      WebkitMaskImage:
+                        'linear-gradient(135deg, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.15) 85%)',
+                    }}
+                  />
+                )}
+
+                <div className="relative flex items-center gap-2.5">
                   <GameIcon
                     src={suggestedFavorite.iconUrl}
                     alt={suggestedFavorite.title}
@@ -201,7 +217,7 @@ export function FavoritesTab({
                     onClick={() =>
                       window.retroHelper?.openExternalUrl(suggestedFavorite.url!)
                     }
-                    className="rh-btn-link"
+                    className="relative rh-btn-link"
                   >
                     <span>Abrir set no RetroAchievements</span>
                     <span aria-hidden="true">↗</span>
