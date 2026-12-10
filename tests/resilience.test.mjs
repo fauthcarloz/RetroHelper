@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  EmulatorWatcher,
+  detectWindowsExclusiveFullscreen,
+  ensureWinProbeExe,
   extractEmulatorGameTitle,
   isExclusiveFullscreenNotificationState,
   matchKnownEmulator,
@@ -82,4 +85,24 @@ test('computeBackoffDelayMs scales exponentially and respects category caps', ()
 
   assert.equal(computeBackoffDelayMs(1, 'auth'), 60_000);
   assert.equal(computeBackoffDelayMs(10, 'auth'), 300_000);
+});
+
+test('EmulatorWatcher.scanOnce reuses the same in-flight promise for concurrent calls', () => {
+  const watcher = new EmulatorWatcher();
+  const p1 = watcher.scanOnce();
+  const p2 = watcher.scanOnce();
+  assert.equal(p1, p2);
+  return p1;
+});
+
+test('detectWindowsExclusiveFullscreen uses precompiled probe exe cleanly and fast on subsequent calls', async () => {
+  await ensureWinProbeExe();
+  const t0 = performance.now();
+  const first = await detectWindowsExclusiveFullscreen();
+  const second = await detectWindowsExclusiveFullscreen();
+  const elapsedMs = performance.now() - t0;
+
+  assert.equal(typeof first, 'boolean');
+  assert.equal(typeof second, 'boolean');
+  assert.ok(elapsedMs < 1500, `Expected fast native probe execution, got ${elapsedMs}ms`);
 });

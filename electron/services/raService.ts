@@ -516,7 +516,7 @@ export class RetroHelperCoordinator {
       await this.syncLiveAccount();
       const isFast = Boolean(this.emulatorInfo) || this.liveConfirmedPlaying;
       const baseDelay =
-        isFast && this.cachedCreds && !this.forceDemoMode ? 3_000 : 45_000;
+        isFast && this.cachedCreds && !this.forceDemoMode ? 5_000 : 45_000;
       const backoffRemaining = Math.max(0, this.backoffUntil - Date.now());
       const nextDelay = Math.max(baseDelay, backoffRemaining);
       this.scheduleNextPoll(nextDelay);
@@ -983,7 +983,7 @@ export class RetroHelperCoordinator {
 
   private async maybeNotifyExclusiveFullscreen(now: number, isRemote: boolean): Promise<void> {
     if (isRemote || !this.emulatorInfo || !this.liveActiveGame) return;
-    if (now - this.lastFullscreenCheckAt < 10_000) return;
+    if (now - this.lastFullscreenCheckAt < 15_000) return;
     this.lastFullscreenCheckAt = now;
 
     const isFullscreen = await detectWindowsExclusiveFullscreen();

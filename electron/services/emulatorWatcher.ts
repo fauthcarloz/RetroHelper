@@ -1,4 +1,127 @@
 import { execFile } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const PROBE_DIR = process.env.LOCALAPPDATA
+  ? path.join(process.env.LOCALAPPDATA, 'RetroHelper', 'bin')
+  : path.join(os.tmpdir(), 'retrohelper-bin');
+const PROBE_EXE_PATH = path.join(PROBE_DIR, 'rh-winprobe-v1.exe');
+
+const WIN_PROBE_CS = `using System;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+
+internal static class Program
+{
+    [DllImport("shell32.dll")]
+    private static extern int SHQueryUserNotificationState(out int state);
+
+    private static int Main(string[] args)
+    {
+        Console.OutputEncoding = Encoding.UTF8;
+        if (args.Length == 0) return 1;
+        string cmd = args[0];
+        if (string.Equals(cmd, "fullscreen", StringComparison.OrdinalIgnoreCase))
+        {
+            int s = 0;
+            SHQueryUserNotificationState(out s);
+            Console.Write(s.ToString());
+            return 0;
+        }
+        if (string.Equals(cmd, "title", StringComparison.OrdinalIgnoreCase) && args.Length >= 2)
+        {
+            try
+            {
+                Process[] procs = Process.GetProcessesByName(args[1]);
+                for (int i = 0; i < procs.Length; i++)
+                {
+                    string title = procs[i].MainWindowTitle;
+                    if (!string.IsNullOrEmpty(title))
+                    {
+                        Console.Write(title);
+                        return 0;
+                    }
+                }
+            }
+            catch {}
+            return 0;
+        }
+        return 1;
+    }
+}
+`;
+
+let probeBuildPromise: Promise<string | null> | null = null;
+let probeBuildFailed = false;
+
+function findCscPath(): string | null {
+  const candidates = [
+    'C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe',
+    'C:\\Windows\\Microsoft.NET\\Framework\\v4.0.30319\\csc.exe',
+  ];
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+export function ensureWinProbeExe(): Promise<string | null> {
+  if (process.platform !== 'win32' || probeBuildFailed) {
+    return Promise.resolve(null);
+  }
+  if (fs.existsSync(PROBE_EXE_PATH)) {
+    return Promise.resolve(PROBE_EXE_PATH);
+  }
+  if (probeBuildPromise) {
+    return probeBuildPromise;
+  }
+
+  probeBuildPromise = new Promise<string | null>((resolve) => {
+    const cscPath = findCscPath();
+    if (!cscPath) {
+      probeBuildFailed = true;
+      resolve(null);
+      return;
+    }
+
+    const csPath = path.join(PROBE_DIR, 'rh-winprobe-v1.cs');
+    try {
+      fs.mkdirSync(PROBE_DIR, { recursive: true });
+      fs.writeFileSync(csPath, WIN_PROBE_CS, 'utf8');
+    } catch {
+      probeBuildFailed = true;
+      resolve(null);
+      return;
+    }
+
+    execFile(
+      cscPath,
+      ['/nologo', '/target:exe', '/optimize+', `/out:${PROBE_EXE_PATH}`, csPath],
+      { windowsHide: true, timeout: 8000 },
+      (err) => {
+        try {
+          fs.rmSync(csPath, { force: true });
+        } catch {
+          // Ignore temporary source cleanup errors
+        }
+        if (err || !fs.existsSync(PROBE_EXE_PATH)) {
+          probeBuildFailed = true;
+          resolve(null);
+          return;
+        }
+        resolve(PROBE_EXE_PATH);
+      }
+    );
+  }).finally(() => {
+    probeBuildPromise = null;
+  });
+
+  return probeBuildPromise;
+}
 
 export interface ActiveEmulatorInfo {
   processName: string;
@@ -115,8 +238,24 @@ export class EmulatorWatcher {
   private timer: NodeJS.Timeout | null = null;
   private idleScans = 0;
   private stopped = true;
+  private skipWindowTitle = false;
+  private scanInFlight: Promise<ActiveEmulatorInfo | null> | null = null;
 
-  public async scanOnce(): Promise<ActiveEmulatorInfo | null> {
+  public setSkipWindowTitle(skip: boolean): void {
+    this.skipWindowTitle = skip;
+  }
+
+  public scanOnce(): Promise<ActiveEmulatorInfo | null> {
+    if (this.scanInFlight) {
+      return this.scanInFlight;
+    }
+    this.scanInFlight = this.doScanOnce().finally(() => {
+      this.scanInFlight = null;
+    });
+    return this.scanInFlight;
+  }
+
+  private async doScanOnce(): Promise<ActiveEmulatorInfo | null> {
     if (process.platform !== 'win32') {
       return null;
     }
@@ -153,7 +292,9 @@ export class EmulatorWatcher {
     const elapsedMs = Date.now() - this.sessionStartedAt;
     const sessionMinutes = Math.max(1, Math.floor(elapsedMs / 60_000));
     const displayName = this.currentDisplayName ?? matched.displayName;
-    const rawWindowTitle = await this.readProcessWindowTitle(this.currentProcess);
+    const rawWindowTitle = this.skipWindowTitle
+      ? null
+      : await this.readProcessWindowTitle(this.currentProcess);
     const detectedGameTitle = extractEmulatorGameTitle(rawWindowTitle, displayName);
 
     return {
@@ -179,7 +320,9 @@ export class EmulatorWatcher {
       let nextDelay = intervalMs;
       try {
         const info = await this.scanOnce();
-        const nextKey = info ? `${info.displayName}:${info.sessionMinutes}` : 'none';
+        const nextKey = info
+          ? `${info.displayName}:${info.sessionMinutes}:${info.detectedGameTitle ?? ''}`
+          : 'none';
         if (nextKey !== previousKey) {
           previousKey = nextKey;
           onChange(info);
@@ -226,9 +369,28 @@ export class EmulatorWatcher {
     });
   }
 
-  private readProcessWindowTitle(processName: string): Promise<string | null> {
+  private async readProcessWindowTitle(processName: string): Promise<string | null> {
     const baseName = processName.replace(/\.exe$/i, '').replace(/[^a-zA-Z0-9._-]/g, '');
-    if (!baseName) return Promise.resolve(null);
+    if (!baseName) return null;
+
+    const probeExe = await ensureWinProbeExe();
+    if (probeExe) {
+      return new Promise((resolve) => {
+        execFile(
+          probeExe,
+          ['title', baseName],
+          { windowsHide: true, timeout: 1500, encoding: 'utf8' },
+          (err, stdout) => {
+            if (err || !stdout) {
+              resolve(null);
+              return;
+            }
+            const trimmed = stdout.trim();
+            resolve(trimmed.length > 0 ? trimmed : null);
+          }
+        );
+      });
+    }
 
     const cmd =
       `Get-Process -Name '${baseName}' -ErrorAction SilentlyContinue | ` +
@@ -261,10 +423,30 @@ const FULLSCREEN_QUERY_SCRIPT =
   "$t=Add-Type -MemberDefinition $sig -Name WinNotifyState -Namespace Win32 -PassThru;" +
   "$s=0; $null=$t::SHQueryUserNotificationState([ref]$s); $s";
 
-export function detectWindowsExclusiveFullscreen(): Promise<boolean> {
+export async function detectWindowsExclusiveFullscreen(): Promise<boolean> {
   if (process.platform !== 'win32') {
-    return Promise.resolve(false);
+    return false;
   }
+
+  const probeExe = await ensureWinProbeExe();
+  if (probeExe) {
+    return new Promise((resolve) => {
+      execFile(
+        probeExe,
+        ['fullscreen'],
+        { windowsHide: true, timeout: 1500, encoding: 'utf8' },
+        (err, stdout) => {
+          if (err || !stdout) {
+            resolve(false);
+            return;
+          }
+          const parsed = Number.parseInt(stdout.trim(), 10);
+          resolve(Number.isFinite(parsed) && isExclusiveFullscreenNotificationState(parsed));
+        }
+      );
+    });
+  }
+
   return new Promise((resolve) => {
     execFile(
       'powershell.exe',

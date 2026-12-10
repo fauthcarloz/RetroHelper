@@ -11,7 +11,7 @@ O RetroHelper opera em dois processos Electron comunicando-se por IPC tipado (`w
 
 ## Janela Overlay, Foco e Multi-Monitor (`electron/main.ts`)
 
-- **Dimensões fixas da janela**: `392×480px`, `frame: false`, `transparent: true`, `skipTaskbar: true`.
+- **Dimensões fixas da janela**: `392×480px`, `frame: false`, `transparent: true`, `skipTaskbar: true`, `contextIsolation: true`, `sandbox: true`.
 - **Sobreposição para Tela Cheia**: `win.setAlwaysOnTop(true, 'screen-saver')` + `setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })`, garantindo visibilidade sobre emuladores em *Windowed / Borderless Fullscreen* no Windows. *(Nota técnica do SO: modos D3D/Vulkan Exclusive Fullscreen tomam posse exclusiva do monitor no Windows DWM e ocultam janelas desktop externas).*
 - **Click-through**: por padrão `win.setIgnoreMouseEvents(true, { forward: true })`. Apenas quando o ponteiro entra na área viva da Dynamic Island (ou quando expandida/arrastando) o renderer ativa `setOverlayInteractive(true)`.
 - **Arraste e Snap**: loop de `16ms` no processo principal lendo `screen.getCursorScreenPoint()` e `screen.getDisplayNearestPoint()`, persistindo `dockEdge` (`top` | `bottom`), `anchorXRatio` (`0..1`) e `displayId` no SQLite ao soltar.
@@ -21,9 +21,9 @@ O RetroHelper opera em dois processos Electron comunicando-se por IPC tipado (`w
 
 ## Ciclo de Polling e Detecção Híbrida (`raService.ts` + `raActivityTracker.ts`)
 
-1. **`EmulatorWatcher` (`emulatorWatcher.ts`)**: consulta `tasklist.exe /FO CSV /NH` a cada `4s` buscando 29 processos conhecidos de emuladores.
+1. **`EmulatorWatcher` (`emulatorWatcher.ts`)**: consulta `tasklist.exe /FO CSV /NH` a cada `4s` (`10s` em repouso) buscando 29 processos conhecidos de emuladores e utiliza o helper Win32 pré-compilado `rh-winprobe-v1.exe` para ler título da janela (apenas em standby) e checar tela cheia exclusiva (`15s`).
 2. **Cadência de Polling (`RetroHelperCoordinator`)**:
-   - **Rápido (`10s`)**: quando há emulador aberto localmente ou sessão confirmada em andamento.
+   - **Rápido (`5s`)**: quando há emulador aberto localmente ou sessão confirmada em andamento.
    - **Repouso (`45s`)**: fora de jogo.
    - **Quick Sync (`15s` cooldown)**: disparado ao focar/expandir a ilha.
    - **Feeds pesados (`15 min` ou `syncNow`)**: executados em paralelo com `Promise.allSettled` (`getUserAwards`, `getUserCompletionProgress`, `getUserWantToPlayList`, RSS oficial, `getClaims(completed)` e `getActiveClaims`).

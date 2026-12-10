@@ -735,6 +735,7 @@ if (canBootApp) {
         computePlacement: (edge, ratio, displayId) =>
           computeOverlayLayout(edge, ratio, displayId).placement,
         onSnapshotChange: (snapshot) => {
+          emulatorWatcher?.setSkipWindowTitle(snapshot.isPlaying);
           if (overlayWindow && !overlayWindow.isDestroyed()) {
             overlayWindow.webContents.send('rh:snapshot', snapshot);
           }
