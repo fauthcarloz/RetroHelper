@@ -58,6 +58,7 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
   const [activeTab, setActiveTab] = useState<IdleTab>('perfil');
   const [awardsOpen, setAwardsOpen] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [idleHovered, setIdleHovered] = useState(false);
   const [highlightedNewsIds, setHighlightedNewsIds] = useState<Set<string>>(() => new Set());
 
   const islandRef = useRef<HTMLDivElement | null>(null);
@@ -215,8 +216,9 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
   const hasUnreadGlow = !isPlaying && snapshot.unreadCount > 0;
   const useSharedRhMorph =
     !isPlaying && !activeEvent && !localPreview && !capsuleSpinState.swapped;
+  const isIdlePeek = !expanded && !hasCapsuleWideContent && !idleHovered && !isDragging;
   // A marca (RH <-> RetroHelper) é um único elemento flutuante, sempre no centro da ilha
-  const brandVisible = expanded || useSharedRhMorph;
+  const brandVisible = expanded || (useSharedRhMorph && !isIdlePeek);
 
   useLayoutEffect(() => {
     const island = islandRef.current;
@@ -342,7 +344,7 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
     ? livePlacement.localLeftExpanded
     : hasCapsuleWideContent
       ? livePlacement.localLeftCollapsedPlaying
-      : livePlacement.localLeftCollapsedIdle;
+      : Math.max(0, livePlacement.localLeftCollapsedIdle - 7);
 
   const consoleTheme = useMemo(
     () => (isPlaying && game ? getConsoleTheme(game.consoleName) : null),
@@ -353,6 +355,9 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
     'dynamic-island',
     dockEdge === 'bottom' ? 'dock-bottom' : 'dock-top',
     !hasCapsuleWideContent ? 'is-idle-collapsed' : '',
+    isIdlePeek ? 'is-idle-peek' : '',
+    isIdlePeek && hasUnreadGlow ? 'has-unread-glow' : '',
+    !expanded && !hasCapsuleWideContent && !isIdlePeek ? 'is-idle-ps2-sway' : '',
     !expanded && activeEvent ? `is-vertical-event event-${activeEvent.kind}` : '',
     expanded ? 'is-expanded' : '',
     expanded && settingsOpen ? 'is-settings-open' : '',
@@ -373,9 +378,38 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
 
   return (
     <div className="w-full h-full relative pointer-events-none">
+      {!expanded && !hasCapsuleWideContent && (
+        <div
+          aria-hidden="true"
+          className={`absolute w-[78px] h-[34px] pointer-events-auto z-10 ${
+            isDragging ? 'cursor-grabbing' : 'cursor-pointer'
+          }`}
+          style={{
+            left: `${Math.max(0, livePlacement.localLeftCollapsedIdle - 18)}px`,
+            top: dockEdge === 'top' ? 0 : undefined,
+            bottom: dockEdge === 'bottom' ? 0 : undefined,
+          }}
+          onMouseEnter={() => {
+            hoveredRef.current = true;
+            setIdleHovered(true);
+            syncWindowInteractivity(true);
+          }}
+          onMouseLeave={() => {
+            hoveredRef.current = false;
+            setIdleHovered(false);
+            syncWindowInteractivity(false);
+          }}
+          onPointerDown={handleDragPointerDown}
+          onPointerMove={handleDragPointerMove}
+          onPointerUp={finishDragGesture}
+          onPointerCancel={finishDragGesture}
+          onLostPointerCapture={finishDragGesture}
+          onClick={handleOpenIsland}
+        />
+      )}
       <div
         ref={islandRef}
-        className={`${islandClasses} pointer-events-auto`}
+        className={`${islandClasses} ${!expanded && !hasCapsuleWideContent ? 'pointer-events-none' : 'pointer-events-auto'}`}
         style={
           {
             '--island-alpha': snapshot.settings.opacity,
@@ -392,14 +426,24 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
             left: `${currentLocalLeft}px`,
           } as React.CSSProperties
         }
-        onMouseEnter={() => {
-          hoveredRef.current = true;
-          syncWindowInteractivity(true);
-        }}
-        onMouseLeave={() => {
-          hoveredRef.current = false;
-          syncWindowInteractivity(false);
-        }}
+        onMouseEnter={
+          expanded || hasCapsuleWideContent
+            ? () => {
+                hoveredRef.current = true;
+                setIdleHovered(true);
+                syncWindowInteractivity(true);
+              }
+            : undefined
+        }
+        onMouseLeave={
+          expanded || hasCapsuleWideContent
+            ? () => {
+                hoveredRef.current = false;
+                setIdleHovered(false);
+                syncWindowInteractivity(false);
+              }
+            : undefined
+        }
       >
         {/* MARCA: RH se expande em RetroHelper nas Configurações. Sempre no centro da ilha. */}
         <button

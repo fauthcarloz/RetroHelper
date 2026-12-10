@@ -33,7 +33,7 @@ const devServerUrl = process.env.VITE_DEV_SERVER_URL;
 const WIN_WIDTH = 392;
 const WIN_HEIGHT = 480;
 const SIDE_PAD = 4; // 4px horizontal margin from monitor edges
-const EDGE_GAP = 1; // + 2px internal padding = 3px total gap from screen border / Windows taskbar
+const EDGE_GAP = 0; // Window touches screen edge so top/bottom pixel hover always triggers
 const IDLE_PILL_W = 42;
 const PLAYING_PILL_W = 320;
 const EXPANDED_W = 384;
