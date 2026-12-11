@@ -139,16 +139,9 @@ body,
   inline-size: 56px;
   block-size: 34px;
   --glass: 0;
-  background: transparent;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
   border-color: transparent;
   box-shadow: none;
   overflow: visible;
-  transition:
-    inline-size 0.32s cubic-bezier(0.32, 0.72, 0, 1),
-    block-size 0.32s cubic-bezier(0.32, 0.72, 0, 1),
-    left 0.32s cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 /* Out-of-Game Peek: A própria Dynamic Island vira a borda na extremidade e se expande direto para qualquer evento/painel */
@@ -188,27 +181,15 @@ body,
   scale: 0.84;
 }
 
-/* Movimento suave estilo ícone de save do Memory Card PS2 quando o RH aparece no hover */
+/* Quando o RH aparece no hover, mantém o emblema nítido sem blur/sombra nem rotação 3D */
 .dynamic-island.is-idle-ps2-sway .rh-brand {
-  perspective: 260px;
   translate: 0 0;
   scale: 1;
-}
-
-.dynamic-island.is-idle-ps2-sway .rh-wordmark {
-  transform-style: preserve-3d;
-  filter:
-    drop-shadow(0 2px 3px rgba(0, 0, 0, 0.75))
-    drop-shadow(0 4px 10px rgba(212, 155, 26, 0.26));
 }
 
 @media (prefers-reduced-motion: no-preference) {
   .dynamic-island.is-idle-peek.has-unread-glow:not(.is-expanded):not(.is-vertical-event) {
     animation: rh-peek-amber 2.2s ease-in-out infinite;
-  }
-
-  .dynamic-island.is-idle-ps2-sway .rh-wordmark {
-    animation: ps2-gentle-sway 4.2s ease-in-out infinite;
   }
 }
 
@@ -219,16 +200,6 @@ body,
   }
   50% {
     opacity: 1;
-  }
-}
-
-@keyframes ps2-gentle-sway {
-  0%,
-  100% {
-    transform: rotateX(8deg) rotateY(-20deg);
-  }
-  50% {
-    transform: rotateX(8deg) rotateY(20deg);
   }
 }
 
@@ -406,10 +377,9 @@ body,
   align-items: center;
   white-space: nowrap;
   transform-origin: center;
+  scale: 1.1;
   transition: scale 0.32s cubic-bezier(0.32, 0.72, 0, 1);
 }
-
-.dynamic-island.is-expanded .rh-wordmark { scale: 1.1; }
 
 .rh-wm-letter { flex: none; display: block; height: 11px; }
 .rh-wm-r { width: 9.33px; }
@@ -490,9 +460,9 @@ body,
   visibility: hidden;
   pointer-events: none;
   transition:
-    opacity 0.14s ease-out 0s,
-    scale 0.22s cubic-bezier(0.32, 0.72, 0, 1) 0s,
-    visibility 0s linear 0.15s;
+    opacity 0.18s cubic-bezier(0.22, 1, 0.36, 1) 0s,
+    scale 0.28s cubic-bezier(0.32, 0.72, 0, 1) 0s,
+    visibility 0s linear 0.2s;
 }
 
 /* Painel sempre centralizado no centro da ilha (a ilha cresce a partir do RH) */
