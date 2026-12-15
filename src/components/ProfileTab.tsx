@@ -409,7 +409,14 @@ export function ProfileTab({
                 className="h-full rounded-full transition-all duration-200"
                 style={{
                   width: `${lastGamePct}%`,
-                  background: 'var(--accent)',
+                  background:
+                    lastGamePct >= 100
+                      ? 'linear-gradient(90deg, var(--accent) 0%, #6ee7b7 100%)'
+                      : 'var(--accent)',
+                  boxShadow:
+                    lastGamePct >= 100
+                      ? '0 0 8px color-mix(in srgb, var(--accent) 45%, transparent)'
+                      : undefined,
                 }}
               />
             </div>
@@ -566,8 +573,12 @@ export function ProfileTab({
                       </p>
                     </div>
                     <span
-                      className="relative mono text-[10px] shrink-0 font-medium"
-                      style={{ color: 'var(--ink-2)' }}
+                      className="relative mono text-[10px] shrink-0 font-medium px-1.5 py-0.5 rounded-md border"
+                      style={{
+                        color: 'var(--ink-2)',
+                        background: 'rgba(255, 255, 255, 0.06)',
+                        borderColor: 'rgba(255, 255, 255, 0.08)',
+                      }}
                     >
                       +{ach.points}p
                     </span>

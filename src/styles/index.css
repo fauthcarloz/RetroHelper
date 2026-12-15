@@ -65,7 +65,7 @@ body,
 /* Dynamic Island Shell */
 .dynamic-island {
   --island-alpha: 0.92;
-  --surface-alpha: min(0.985, calc(var(--island-alpha) * 0.72 + 0.25));
+  --surface-alpha: min(0.985, calc(var(--island-alpha) * 0.72 + 0.34));
 
   background-color: rgba(13, 17, 19, calc(var(--surface-alpha) * var(--glass)));
   background-image:
@@ -125,10 +125,14 @@ body,
 
 .dynamic-island.is-expanded.dock-top {
   top: 0;
+  border-top: none;
+  border-radius: 0 0 20px 20px;
 }
 
 .dynamic-island.is-expanded.dock-bottom {
   bottom: 0;
+  border-bottom: none;
+  border-radius: 20px 20px 0 0;
 }
 
 /* Instant 1:1 horizontal tracking during active pointer drag */
@@ -215,10 +219,14 @@ body,
   scale: 0.84;
 }
 
-/* Quando o RH aparece no hover, mantém o emblema nítido sem blur/sombra nem rotação 3D */
+/* Quando o RH aparece no hover, mantém o emblema nítido com recorte leve para fundos claros */
 .dynamic-island.is-idle-ps2-sway .rh-brand {
   translate: 0 0;
   scale: 1;
+}
+
+.dynamic-island.is-idle-collapsed:not(.is-expanded):not(.is-vertical-event) .rh-wordmark {
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45));
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -690,12 +698,13 @@ body,
 
 .rh-list-row {
   border-radius: 9px;
+  background-color: rgba(10, 14, 15, 0.28);
   transition: background-color 140ms ease, box-shadow 140ms ease;
 }
 .rh-list-row:hover,
 .rh-list-row.is-open,
 .rh-list-row[open] {
-  background-color: rgba(255, 255, 255, 0.065);
+  background-color: rgba(255, 255, 255, 0.075);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
 }
 

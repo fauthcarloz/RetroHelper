@@ -14,8 +14,8 @@
     "build": "tsc -p tsconfig.electron.json && vite build",
     "start": "npm run build && electron .",
     "smoke": "npm run build && electron . --smoke-test",
-    "pack:win": "npm run build && electron-builder --win",
-    "pack:installer": "npm run build && electron-builder --win nsis",
+    "pack:win": "npm run build && electron-builder --win --publish never",
+    "pack:installer": "npm run build && electron-builder --win nsis --publish never",
     "update:exe": "node scripts/exe-generator/update-exe.mjs",
     "update:exe:fast": "node scripts/exe-generator/update-exe.mjs --skip-portable",
     "build:generator": "node scripts/exe-generator/compile-generator.mjs"
@@ -44,6 +44,9 @@
     "appId": "com.retrohelper.desktop",
     "productName": "RetroHelper",
     "compression": "store",
+    "toolsets": {
+      "winCodeSign": "1.1.0"
+    },
     "directories": {
       "output": "release"
     },

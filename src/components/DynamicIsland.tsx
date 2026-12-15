@@ -718,9 +718,15 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
             }}
           >
             <span
-              className="inline-flex items-center gap-1.5 text-[11px] font-medium min-w-0 truncate justify-self-start"
+              className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[11px] font-medium min-w-0 truncate justify-self-start"
               style={{
-                color: isPlaying ? 'var(--accent)' : 'var(--ink-3)',
+                background: isPlaying
+                  ? 'color-mix(in srgb, var(--accent) 12%, transparent)'
+                  : 'rgba(255, 255, 255, 0.06)',
+                borderColor: isPlaying
+                  ? 'color-mix(in srgb, var(--accent) 34%, transparent)'
+                  : 'rgba(255, 255, 255, 0.09)',
+                color: isPlaying ? 'var(--accent)' : 'var(--ink-2)',
               }}
             >
               <span
