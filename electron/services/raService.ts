@@ -10,6 +10,7 @@ import {
 import type { LocalDatabase } from '../db/database';
 import {
   clearCredentials,
+  DpapiUnavailableError,
   loadCredentials,
   saveCredentials,
   validateCredentialsInput,
@@ -37,7 +38,6 @@ import type {
   UserProfileSummary,
 } from '../../src/shared/types';
 import {
-  DEMO_AOTW_COVER,
   DEMO_GBA_COVER,
   DEMO_SNES_COVER,
   RA_MEDIA_BASE,
@@ -56,9 +56,12 @@ import {
   extractLastPlayedGame,
   extractRecentAchievements,
   extractUserProfile,
+  mapUserCompletionAwards,
 } from './raMappers';
 
 export { classifyApiError, computeBackoffDelayMs, type ApiErrorCategory };
+
+export const LOCAL_PREVIEW_TIMEOUT_MS = 75_000;
 
 const SETTING_OPACITY = 'ui_opacity';
 const SETTING_DOCK_EDGE = 'ui_dock_edge';
@@ -95,6 +98,7 @@ export class RetroHelperCoordinator {
   private readonly activityTracker: RaActivityTracker;
   private readonly onSnapshotChange: (snapshot: RetroHelperSnapshot) => void;
   private readonly onEventEmit: (event: IslandEventPayload) => void;
+  private readonly onOsNotification?: (title: string, body: string) => void;
   private readonly computePlacement: (
     dockEdge: DockEdge,
     anchorXRatio: number,
@@ -103,6 +107,9 @@ export class RetroHelperCoordinator {
 
   private cachedCreds: StoredCredentials | null = null;
   private emulatorInfo: ActiveEmulatorInfo | null = null;
+  private previewKey: string | null = null;
+  private previewStartedAt = 0;
+  private previewTimeoutTimer: NodeJS.Timeout | null = null;
   private demoScenario: DemoScenarioKey = 'idle_clean';
   private forceDemoMode = false;
 
@@ -143,6 +150,7 @@ export class RetroHelperCoordinator {
     db: LocalDatabase;
     onSnapshotChange: (snapshot: RetroHelperSnapshot) => void;
     onEventEmit: (event: IslandEventPayload) => void;
+    onOsNotification?: (title: string, body: string) => void;
     computePlacement: (
       dockEdge: DockEdge,
       anchorXRatio: number,
@@ -154,11 +162,13 @@ export class RetroHelperCoordinator {
     this.activityTracker = new RaActivityTracker(options.db, options.onEventEmit);
     this.onSnapshotChange = options.onSnapshotChange;
     this.onEventEmit = options.onEventEmit;
+    this.onOsNotification = options.onOsNotification;
     this.computePlacement = options.computePlacement;
   }
 
   public async init(): Promise<void> {
     this.cachedCreds = await loadCredentials(this.db);
+    this.db.setActiveUser(this.cachedCreds?.username ?? null);
     if (this.cachedCreds) {
       this.hydrateFromCache(this.cachedCreds.username);
     }
@@ -173,7 +183,36 @@ export class RetroHelperCoordinator {
       clearTimeout(this.pollTimer);
       this.pollTimer = null;
     }
+    if (this.previewTimeoutTimer) {
+      clearTimeout(this.previewTimeoutTimer);
+      this.previewTimeoutTimer = null;
+    }
     this.activityTracker.syncPlaySession(null, null);
+  }
+
+  public handleSystemSuspend(): void {
+    this.activityTracker.handleSystemSuspend();
+    this.liveConfirmedPlaying = false;
+    this.liveIsRemoteSession = false;
+    this.liveActiveGame = null;
+    this.broadcastSnapshot();
+  }
+
+  public handleSystemResume(): void {
+    this.scheduleNextPoll(1200);
+  }
+
+  public isKnownOfficialNewsUrl(rawUrl: string): boolean {
+    const target = rawUrl.trim();
+    if (!target) return false;
+    return this.liveNews.some((n) => n.section === 'official' && n.url?.trim() === target);
+  }
+
+  private clearPreviewTimer(): void {
+    if (this.previewTimeoutTimer) {
+      clearTimeout(this.previewTimeoutTimer);
+      this.previewTimeoutTimer = null;
+    }
   }
 
   public updateEmulatorState(info: ActiveEmulatorInfo | null): void {
@@ -181,12 +220,33 @@ export class RetroHelperCoordinator {
     const isOpen = Boolean(info);
     this.emulatorInfo = info;
 
+    if (!info?.detectedGameTitle) {
+      this.previewKey = null;
+      this.previewStartedAt = 0;
+      this.clearPreviewTimer();
+    } else {
+      const nextKey = `${info.displayName}::${info.detectedGameTitle}`;
+      if (nextKey !== this.previewKey) {
+        this.previewKey = nextKey;
+        this.previewStartedAt = Date.now();
+        this.clearPreviewTimer();
+        this.previewTimeoutTimer = setTimeout(() => {
+          this.previewTimeoutTimer = null;
+          this.broadcastSnapshot();
+        }, LOCAL_PREVIEW_TIMEOUT_MS + 100);
+      }
+    }
+
     if (!isOpen) {
       this.activityTracker.clearAreaAlerts();
       if (!this.liveIsRemoteSession) {
+        if (wasOpen) {
+          this.activityTracker.notifyLocalSessionClosed();
+        } else {
+          this.activityTracker.syncPlaySession(null, null);
+        }
         this.liveConfirmedPlaying = false;
         this.liveActiveGame = null;
-        this.activityTracker.syncPlaySession(null, null);
       }
     } else if (this.liveActiveGame && this.liveConfirmedPlaying && info) {
       this.liveIsRemoteSession = false;
@@ -228,9 +288,9 @@ export class RetroHelperCoordinator {
 
   public getAnchorXRatio(): number {
     const raw = this.db.getSetting(SETTING_ANCHOR_X);
-    if (raw === null) return 1;
+    if (raw === null) return 0.5;
     const parsed = Number(raw);
-    if (!Number.isFinite(parsed)) return 1;
+    if (!Number.isFinite(parsed)) return 0.5;
     return Math.min(1, Math.max(0, parsed));
   }
 
@@ -279,18 +339,37 @@ export class RetroHelperCoordinator {
       });
 
       await saveCredentials(this.db, check.username, check.webApiKey);
+      this.db.setActiveUser(check.username);
       this.cachedCreds = { username: check.username, webApiKey: check.webApiKey };
       this.forceDemoMode = false;
       this.syncError = null;
       this.consecutiveSyncFailures = 0;
       this.backoffUntil = 0;
       this.lastFeedFetchAt = 0;
+      this.lastSummaryFullFetchAt = 0;
+      this.cachedGameProgress = null;
+      this.liveActiveGame = null;
+      this.liveConfirmedPlaying = false;
+      this.liveIsRemoteSession = false;
+      this.liveLastGame = null;
+      this.liveProfile = null;
+      this.liveAwards = [];
+      this.liveAwardsCount = 0;
+      this.liveRecentAchievements = [];
+      this.liveIncompleteGames = [];
+      this.liveFavorites = [];
+      this.liveNews = [];
+      this.activityTracker.reset();
+      this.hydrateFromCache(check.username);
 
       await this.syncLiveAccount();
       const snapshot = this.getSnapshot();
       this.onSnapshotChange(snapshot);
       return { ok: true, snapshot };
     } catch (err) {
+      if (err instanceof DpapiUnavailableError) {
+        return { ok: false, error: err.message };
+      }
       return {
         ok: false,
         error: this.sanitizeApiError(err),
@@ -299,10 +378,9 @@ export class RetroHelperCoordinator {
   }
 
   public disconnectAccount(): RetroHelperSnapshot {
-    if (this.cachedCreds) {
-      this.db.clearSnapshotCache(this.cachedCreds.username);
-    }
+    this.activityTracker.syncPlaySession(null, null);
     clearCredentials(this.db);
+    this.db.setActiveUser(null);
     this.cachedCreds = null;
     this.forceDemoMode = false;
     this.demoScenario = 'idle_clean';
@@ -432,6 +510,11 @@ export class RetroHelperCoordinator {
 
     const isPlayingNow = this.liveConfirmedPlaying && Boolean(this.liveActiveGame);
     const unreadCount = this.liveNews.filter((n) => n.unread).length;
+    const isPreviewActive =
+      !isPlayingNow &&
+      Boolean(this.emulatorInfo?.detectedGameTitle) &&
+      this.previewStartedAt > 0 &&
+      Date.now() - this.previewStartedAt < LOCAL_PREVIEW_TIMEOUT_MS;
 
     return {
       account: {
@@ -445,7 +528,7 @@ export class RetroHelperCoordinator {
       placement,
       isPlaying: isPlayingNow,
       detectedEmulator:
-        !isPlayingNow && this.emulatorInfo?.detectedGameTitle
+        isPreviewActive && this.emulatorInfo?.detectedGameTitle
           ? {
               displayName: this.emulatorInfo.displayName,
               gameTitle: this.emulatorInfo.detectedGameTitle,
@@ -809,59 +892,12 @@ export class RetroHelperCoordinator {
     }
 
     if (awardsResult.status === 'fulfilled') {
-      const visible = awardsResult.value.visibleUserAwards ?? [];
-      const dedupedByGame = new Map<string, (typeof visible)[number]>();
-
-      for (const aw of visible) {
-        const isGameAward =
-          aw.awardType === 'Mastery/Completion' || aw.awardType === 'Game Beaten';
-        if (isGameAward && Number(aw.awardData) > 0) {
-          playedGameIds.add(Number(aw.awardData));
-        }
-
-        // Only show Hardcore Mastered awards (100% Mastery/Completion) in Profile Badges,
-        // excluding Game Beaten, Softcore awards, and Site/Event milestone awards.
-        if (aw.awardType !== 'Mastery/Completion' || Number(aw.awardDataExtra) !== 1) {
-          continue;
-        }
-
-        const key = isGameAward
-          ? `game-${aw.awardData}`
-          : `other-${aw.awardType}-${aw.awardData}-${aw.awardDataExtra}`;
-
-        const existing = dedupedByGame.get(key);
-        if (
-          !existing ||
-          (aw.awardType === 'Mastery/Completion' &&
-            existing.awardType !== 'Mastery/Completion') ||
-          (aw.awardType === existing.awardType &&
-            Number(aw.awardDataExtra) > Number(existing.awardDataExtra))
-        ) {
-          dedupedByGame.set(key, aw);
-        }
+      const mapped = mapUserCompletionAwards(awardsResult.value.visibleUserAwards);
+      for (const gid of mapped.playedGameIds) {
+        playedGameIds.add(gid);
       }
-
-      const uniqueAwards = Array.from(dedupedByGame.values());
-      this.liveAwardsCount = uniqueAwards.length;
-      this.liveAwards = uniqueAwards.map((aw, idx) => {
-        const rawIcon = aw.imageIcon;
-        const iconUrl = rawIcon
-          ? rawIcon.startsWith('http')
-            ? rawIcon
-            : `${RA_MEDIA_BASE}${rawIcon}`
-          : DEMO_AOTW_COVER;
-        const gameId = Number(aw.awardData) || 0;
-        const days = daysSinceRaTimestamp(aw.awardedAt);
-        return {
-          id: `award-${aw.awardType}-${aw.awardData}-${idx}`,
-          title: aw.title || aw.awardType || 'Badge RA',
-          awardType: aw.awardType || 'Award',
-          iconUrl,
-          consoleName: aw.consoleName || undefined,
-          awardedAtLabel: days === 0 ? 'Hoje' : `há ${days}d`,
-          url: gameId > 0 ? `https://retroachievements.org/game/${gameId}` : undefined,
-        };
-      });
+      this.liveAwardsCount = mapped.awardsCount;
+      this.liveAwards = mapped.awards;
 
       if (this.liveProfile) {
         this.liveProfile = {
@@ -987,20 +1023,17 @@ export class RetroHelperCoordinator {
     this.lastFullscreenCheckAt = now;
 
     const isFullscreen = await detectWindowsExclusiveFullscreen();
+    const tipDescription = `Para manter a ilha sobre o ${this.emulatorInfo.displayName}, use Janela sem Bordas (Borderless).`;
     if (isFullscreen && !this.wasExclusiveFullscreen && now - this.lastFullscreenTipAt >= 60_000) {
       this.lastFullscreenTipAt = now;
       this.pendingFullscreenIslandTip = true;
-      this.onEventEmit({
-        ...buildDemoEventPayload('borderless_tip', 0),
-        badgeUrl: this.liveActiveGame.coverUrl,
-        description: `Para manter a ilha sobre o ${this.emulatorInfo.displayName}, use Janela sem Bordas (Borderless).`,
-      });
+      this.onOsNotification?.('Use Janela sem Bordas', tipDescription);
     } else if (!isFullscreen && this.wasExclusiveFullscreen && this.pendingFullscreenIslandTip) {
       this.pendingFullscreenIslandTip = false;
       this.onEventEmit({
         ...buildDemoEventPayload('borderless_tip', 0),
         badgeUrl: this.liveActiveGame.coverUrl,
-        description: `Para manter a ilha sobre o ${this.emulatorInfo.displayName}, use Janela sem Bordas (Borderless).`,
+        description: tipDescription,
       });
     }
     this.wasExclusiveFullscreen = isFullscreen;

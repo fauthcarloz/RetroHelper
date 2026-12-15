@@ -9,6 +9,7 @@ import {
   ipcMain,
   Menu,
   Notification,
+  powerMonitor,
   screen,
   session,
   shell,
@@ -18,12 +19,13 @@ import { LocalDatabase } from './db/database';
 import { EmulatorWatcher } from './services/emulatorWatcher';
 import { RetroHelperCoordinator } from './services/raService';
 import { ensureRhTrayIconFiles } from './trayIcon';
-import { isAllowedExternalRaUrl } from './security/urlSafety';
+import { isAllowedExternalRaUrl, isAllowedOfficialNewsUrl } from './security/urlSafety';
 import type {
   ConnectAccountPayload,
   DemoScenarioKey,
   DockEdge,
   ExeGeneratorResult,
+  IslandEventPayload,
   IslandPlacement,
 } from '../src/shared/types';
 
@@ -69,7 +71,7 @@ function getLoginExecutablePath(): string {
 
 function getOpenAtLoginEnabled(): boolean {
   if (!app.isPackaged) {
-    return db?.getSetting('ui_open_at_login') === '1';
+    return (db?.getSetting('ui_open_at_login') ?? '1') === '1';
   }
   try {
     return app.getLoginItemSettings({ path: getLoginExecutablePath() }).openAtLogin;
@@ -92,6 +94,24 @@ function setOpenAtLoginEnabled(enabled: boolean): boolean {
   } catch {
     return false;
   }
+}
+
+function ensureDefaultOpenAtLogin(): void {
+  if (!db || isSmokeTest) return;
+  const existing = db.getSetting('ui_open_at_login');
+  if (existing === null) {
+    setOpenAtLoginEnabled(true);
+  }
+}
+
+function canOpenExternalUrl(rawUrl: unknown): rawUrl is string {
+  if (isAllowedExternalRaUrl(rawUrl)) {
+    return true;
+  }
+  if (isAllowedOfficialNewsUrl(rawUrl) && coordinator?.isKnownOfficialNewsUrl(rawUrl)) {
+    return true;
+  }
+  return false;
 }
 
 async function fetchWikiExtract(lang: 'pt' | 'en', queryTitle: string): Promise<string | null> {
@@ -326,9 +346,9 @@ function createOverlayWindow(
     }
   });
 
-  // Open any external RetroAchievements links safely in the default browser
+  // Open any external RetroAchievements or official RSS links safely in the default browser
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (isAllowedExternalRaUrl(url)) {
+    if (canOpenExternalUrl(url)) {
       void shell.openExternal(url);
     }
     return { action: 'deny' };
@@ -378,69 +398,91 @@ function triggerToggleOverlay(): void {
   overlayWindow.webContents.send('rh:toggle-expand');
 }
 
+function getDevTrayCapabilities(): { showDemoMenu: boolean; showExeGenerator: boolean } {
+  const projectRoot = resolveProjectRootForGenerator();
+  const hasGeneratorExe = Boolean(
+    projectRoot && fs.existsSync(path.join(projectRoot, 'Gerar-RetroHelper.exe'))
+  );
+  const isDevEnvironment = !app.isPackaged || Boolean(projectRoot);
+  return {
+    showDemoMenu: isDevEnvironment,
+    showExeGenerator: hasGeneratorExe,
+  };
+}
+
 function buildTrayContextMenu(): Menu {
-  return Menu.buildFromTemplate([
+  const { showDemoMenu, showExeGenerator } = getDevTrayCapabilities();
+  const template: Electron.MenuItemConstructorOptions[] = [
     {
       label: 'Abrir / Recolher Painel (Alt+R)',
       click: () => triggerToggleOverlay(),
     },
-    { type: 'separator' },
-    {
-      label: 'Testar na Dynamic Island (Demo)',
-      submenu: [
-        {
-          label: 'Troféu Bronze (5 pts)',
-          click: () => coordinator?.triggerDemoEvent('unlock', 5),
-        },
-        {
-          label: 'Troféu Prata (10 pts)',
-          click: () => coordinator?.triggerDemoEvent('unlock', 10),
-        },
-        {
-          label: 'Troféu Ouro (25 pts)',
-          click: () => coordinator?.triggerDemoEvent('unlock', 25),
-        },
-        {
-          label: 'Troféu Diamante (50 pts)',
-          click: () => coordinator?.triggerDemoEvent('unlock', 50),
-        },
-        {
-          label: 'Alerta de Conquista Perdível',
-          click: () => coordinator?.triggerDemoEvent('missable', 25),
-        },
-        {
-          label: 'Alerta: Radar de Área Indisponível',
-          click: () => coordinator?.triggerDemoEvent('radar_unavailable', 4),
-        },
-        {
-          label: 'Alerta: Dica de Borderless Fullscreen',
-          click: () => coordinator?.triggerDemoEvent('borderless_tip', 0),
-        },
-        { type: 'separator' },
-        {
-          label: 'Cenário: Em Jogo (Nome Longo)',
-          click: () => coordinator?.setDemoScenario('playing_long'),
-        },
-        {
-          label: 'Cenário: Em Jogo (Nome Curto)',
-          click: () => coordinator?.setDemoScenario('playing_short'),
-        },
-        {
-          label: 'Cenário: Fora do Jogo (Com Glow)',
-          click: () => coordinator?.setDemoScenario('idle_notif'),
-        },
-        {
-          label: 'Cenário: Fora do Jogo (Limpo)',
-          click: () => coordinator?.setDemoScenario('idle_clean'),
-        },
-        {
-          label: 'Voltar ao Modo Real (Automático)',
-          click: () => coordinator?.resumeLiveModeIfConnected(),
-        },
-      ],
-    },
-    { type: 'separator' },
-    {
+  ];
+
+  if (showDemoMenu) {
+    template.push(
+      { type: 'separator' },
+      {
+        label: 'Testar na Dynamic Island (Demo)',
+        submenu: [
+          {
+            label: 'Troféu Bronze (5 pts)',
+            click: () => coordinator?.triggerDemoEvent('unlock', 5),
+          },
+          {
+            label: 'Troféu Prata (10 pts)',
+            click: () => coordinator?.triggerDemoEvent('unlock', 10),
+          },
+          {
+            label: 'Troféu Ouro (25 pts)',
+            click: () => coordinator?.triggerDemoEvent('unlock', 25),
+          },
+          {
+            label: 'Troféu Diamante (50 pts)',
+            click: () => coordinator?.triggerDemoEvent('unlock', 50),
+          },
+          {
+            label: 'Alerta de Conquista Perdível',
+            click: () => coordinator?.triggerDemoEvent('missable', 25),
+          },
+          {
+            label: 'Alerta: Radar de Área Indisponível',
+            click: () => coordinator?.triggerDemoEvent('radar_unavailable', 4),
+          },
+          {
+            label: 'Alerta: Dica de Borderless Fullscreen',
+            click: () => coordinator?.triggerDemoEvent('borderless_tip', 0),
+          },
+          { type: 'separator' },
+          {
+            label: 'Cenário: Em Jogo (Nome Longo)',
+            click: () => coordinator?.setDemoScenario('playing_long'),
+          },
+          {
+            label: 'Cenário: Em Jogo (Nome Curto)',
+            click: () => coordinator?.setDemoScenario('playing_short'),
+          },
+          {
+            label: 'Cenário: Fora do Jogo (Com Glow)',
+            click: () => coordinator?.setDemoScenario('idle_notif'),
+          },
+          {
+            label: 'Cenário: Fora do Jogo (Limpo)',
+            click: () => coordinator?.setDemoScenario('idle_clean'),
+          },
+          {
+            label: 'Voltar ao Modo Real (Automático)',
+            click: () => coordinator?.resumeLiveModeIfConnected(),
+          },
+        ],
+      }
+    );
+  }
+
+  template.push({ type: 'separator' });
+
+  if (showExeGenerator) {
+    template.push({
       label: 'Gerar / Atualizar .exe...',
       click: () => {
         const res = launchExeGeneratorFromApp();
@@ -448,14 +490,17 @@ function buildTrayContextMenu(): Menu {
           dialog.showErrorBox('Gerador de .exe', res.error);
         }
       },
+    });
+  }
+
+  template.push({
+    label: 'Sair do RetroHelper',
+    click: () => {
+      app.quit();
     },
-    {
-      label: 'Sair do RetroHelper',
-      click: () => {
-        app.quit();
-      },
-    },
-  ]);
+  });
+
+  return Menu.buildFromTemplate(template);
 }
 
 function refreshTrayMenu(): void {
@@ -622,9 +667,12 @@ function registerIpcHandlers(): void {
     return coordinator!.setDemoScenario(scenario);
   });
 
-  ipcMain.handle('rh:trigger-demo-event', (_event, kind: 'unlock' | 'missable', points: number) => {
-    coordinator!.triggerDemoEvent(kind, points);
-  });
+  ipcMain.handle(
+    'rh:trigger-demo-event',
+    (_event, kind: IslandEventPayload['kind'], points: number) => {
+      coordinator!.triggerDemoEvent(kind, points);
+    }
+  );
 
   ipcMain.on('rh:set-overlay-interactive', (_event, interactive: boolean) => {
     if (!overlayWindow || overlayWindow.isDestroyed() || isSmokeTest) return;
@@ -650,7 +698,7 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.on('rh:open-external', (_event, rawUrl: string) => {
-    if (isAllowedExternalRaUrl(rawUrl)) {
+    if (canOpenExternalUrl(rawUrl)) {
       void shell.openExternal(rawUrl.trim());
     }
   });
@@ -729,6 +777,7 @@ if (canBootApp) {
       trayIcons = ensureRhTrayIconFiles(path.join(app.getPath('userData'), 'icons'));
 
       db = new LocalDatabase();
+      ensureDefaultOpenAtLogin();
       emulatorWatcher = new EmulatorWatcher();
       coordinator = new RetroHelperCoordinator({
         db,
@@ -745,12 +794,11 @@ if (canBootApp) {
           if (overlayWindow && !overlayWindow.isDestroyed()) {
             overlayWindow.webContents.send('rh:island-event', payload);
           }
-          if (payload.kind === 'borderless_tip' && Notification.isSupported()) {
+        },
+        onOsNotification: (title, body) => {
+          if (Notification.isSupported()) {
             try {
-              new Notification({
-                title: payload.title,
-                body: payload.description,
-              }).show();
+              new Notification({ title, body }).show();
             } catch {
               // Ignore OS notification errors
             }
@@ -800,6 +848,15 @@ if (canBootApp) {
       screen.on('display-metrics-changed', syncOverlayToDisplays);
       screen.on('display-added', syncOverlayToDisplays);
       screen.on('display-removed', syncOverlayToDisplays);
+
+      if (!isSmokeTest) {
+        powerMonitor.on('suspend', () => {
+          coordinator?.handleSystemSuspend();
+        });
+        powerMonitor.on('resume', () => {
+          coordinator?.handleSystemResume();
+        });
+      }
 
       if (isSmokeTest) {
         let rendererErrors = 0;

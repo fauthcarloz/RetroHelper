@@ -313,30 +313,6 @@ body,
     inset 0 -1px 0 rgba(0, 0, 0, 0.45);
 }
 
-/* Subtle amber pulse on collapsed capsule when missables exist in current area */
-.dynamic-island.has-area-missable:not(.is-expanded):not(.is-vertical-event):not(.is-idle-collapsed) {
-  border-color: rgba(229, 154, 70, 0.42);
-  box-shadow:
-    inset 3px 0 0 var(--amber),
-    inset 0 1px 0 rgba(255, 255, 255, 0.22);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .dynamic-island.has-area-missable:not(.is-expanded):not(.is-vertical-event):not(.is-idle-collapsed) {
-    animation: area-missable-breathe 2.6s ease-in-out infinite;
-  }
-}
-
-@keyframes area-missable-breathe {
-  0%,
-  100% {
-    border-color: rgba(229, 154, 70, 0.32);
-  }
-  50% {
-    border-color: rgba(229, 154, 70, 0.68);
-  }
-}
-
 /* Tier flash behind vertical event badge */
 @keyframes event-tier-flash {
   0% {
@@ -693,7 +669,7 @@ body,
 .rh-row-list {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
 }
 
 .rh-list-row {

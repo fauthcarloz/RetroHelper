@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { LocalDatabase } from '../dist-electron/electron/db/database.js';
 
 function createTempDb(t) {
@@ -127,4 +128,96 @@ test('play_sessions and getPlaytimeStats aggregate week/total minutes and limit 
   assert.equal(stats.recentSessions[0].gameTitle, 'Recent Game');
   assert.equal(stats.recentSessions[0].source, 'remote');
   assert.equal(stats.recentSessions[0].achievementsEarned, 0);
+});
+
+test('multi-account partitioning isolates pins, sessions, news, and unlocks per username and preserves on disconnect', (t) => {
+  const db = createTempDb(t);
+
+  db.setActiveUser('Alice');
+  db.togglePinnedGame(101);
+  db.markNewsIdsRead(['news-a']);
+  db.markGameSeeded(500);
+  db.markAchievementSeen(500, 1);
+  const s1 = db.createPlaySession({
+    gameId: 101,
+    gameTitle: 'Alice Game',
+    consoleName: 'SNES',
+    source: 'local',
+    startedAt: Date.now() - 600_000,
+  });
+  db.updatePlaySession(s1, Date.now(), 10, 1);
+
+  // Switch to Bob -> clean isolated partition
+  db.setActiveUser('Bob');
+  assert.deepEqual(db.getPinnedGameIds(), []);
+  assert.equal(db.isNewsRead('news-a'), false);
+  assert.equal(db.isGameSeeded(500), false);
+  assert.equal(db.getSeenAchievements(500).size, 0);
+  assert.equal(db.getPlaytimeStats().sessionsCount, 0);
+
+  db.togglePinnedGame(202);
+
+  // Disconnect -> anonymous view hides user data without deleting it
+  db.setActiveUser(null);
+  assert.deepEqual(db.getPinnedGameIds(), []);
+  assert.equal(db.getPlaytimeStats().sessionsCount, 0);
+
+  // Reconnect Alice -> Alice's data is intact
+  db.setActiveUser('alice');
+  assert.deepEqual(db.getPinnedGameIds(), [101]);
+  assert.equal(db.isNewsRead('news-a'), true);
+  assert.equal(db.isGameSeeded(500), true);
+  assert.equal(db.getSeenAchievements(500).has(1), true);
+  assert.equal(db.getPlaytimeStats().totalMinutes, 10);
+});
+
+test('legacy v1 schema without username column migrates seamlessly to saved ra_username', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'retrohelper-db-mig-'));
+  const dbPath = path.join(dir, 'legacy.sqlite');
+  let migrated = null;
+  t.after(() => {
+    migrated?.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const raw = new DatabaseSync(dbPath);
+  raw.exec(`
+    CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    INSERT INTO settings (key, value) VALUES ('ra_username', 'CarlosMand');
+    CREATE TABLE pinned_games (game_id INTEGER PRIMARY KEY, pinned_at INTEGER NOT NULL);
+    INSERT INTO pinned_games (game_id, pinned_at) VALUES (777, 1000);
+    CREATE TABLE news_seen (news_id TEXT PRIMARY KEY, read_at INTEGER NOT NULL);
+    INSERT INTO news_seen (news_id, read_at) VALUES ('official-1', 1000);
+    CREATE TABLE games_seeded (game_id INTEGER PRIMARY KEY, seeded_at INTEGER NOT NULL);
+    INSERT INTO games_seeded (game_id, seeded_at) VALUES (319, 1000);
+    CREATE TABLE unlocked_seen (game_id INTEGER NOT NULL, achievement_id INTEGER NOT NULL, seen_at INTEGER NOT NULL, PRIMARY KEY (game_id, achievement_id));
+    INSERT INTO unlocked_seen (game_id, achievement_id, seen_at) VALUES (319, 42, 1000);
+    CREATE TABLE play_sessions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      game_id INTEGER NOT NULL,
+      game_title TEXT NOT NULL,
+      console_name TEXT NOT NULL,
+      source TEXT NOT NULL DEFAULT 'local',
+      started_at INTEGER NOT NULL,
+      ended_at INTEGER NOT NULL,
+      duration_minutes INTEGER NOT NULL DEFAULT 1,
+      achievements_earned INTEGER NOT NULL DEFAULT 0
+    );
+    INSERT INTO play_sessions (game_id, game_title, console_name, source, started_at, ended_at, duration_minutes, achievements_earned)
+    VALUES (319, 'Chrono Trigger', 'SNES', 'local', 1000, 2000, 25, 3);
+  `);
+  raw.close();
+
+  migrated = new LocalDatabase(dbPath);
+
+  assert.equal(migrated.getActiveUser(), 'carlosmand');
+  assert.deepEqual(migrated.getPinnedGameIds(), [777]);
+  assert.equal(migrated.isNewsRead('official-1'), true);
+  assert.equal(migrated.isGameSeeded(319), true);
+  assert.equal(migrated.getSeenAchievements(319).has(42), true);
+  assert.equal(migrated.getPlaytimeStats().totalMinutes, 25);
+
+  migrated.setActiveUser('other_player');
+  assert.deepEqual(migrated.getPinnedGameIds(), []);
+  assert.equal(migrated.getPlaytimeStats().totalMinutes, 0);
 });

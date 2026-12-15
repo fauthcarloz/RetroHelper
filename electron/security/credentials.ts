@@ -9,8 +9,26 @@ export interface StoredCredentials {
   webApiKey: string;
 }
 
+export interface SafeStorageProvider {
+  isAsyncEncryptionAvailable: () => Promise<boolean>;
+  encryptString: (plainText: string) => Buffer;
+  decryptStringAsync: (
+    encrypted: Buffer
+  ) => Promise<{ result: string; shouldReEncrypt: boolean }>;
+}
+
 const USERNAME_PATTERN = /^[A-Za-z0-9_-]{2,40}$/;
 const API_KEY_PATTERN = /^[A-Za-z0-9]{16,64}$/;
+
+export const DPAPI_UNAVAILABLE_MESSAGE =
+  'Criptografia segura do Windows (DPAPI) indisponível neste ambiente. Por segurança, a Web API Key não foi salva sem criptografia.';
+
+export class DpapiUnavailableError extends Error {
+  constructor(message = DPAPI_UNAVAILABLE_MESSAGE) {
+    super(message);
+    this.name = 'DpapiUnavailableError';
+  }
+}
 
 export function validateCredentialsInput(
   usernameRaw: string,
@@ -41,21 +59,23 @@ export function validateCredentialsInput(
 export async function saveCredentials(
   db: LocalDatabase,
   username: string,
-  webApiKey: string
+  webApiKey: string,
+  storage: SafeStorageProvider = safeStorage
 ): Promise<void> {
-  db.setSetting(KEY_USERNAME, username);
-
-  const canEncrypt = await safeStorage.isAsyncEncryptionAvailable();
-  if (canEncrypt) {
-    const encrypted = safeStorage.encryptString(webApiKey).toString('base64');
-    db.setSetting(KEY_API_SECRET, `dpapi:${encrypted}`);
-  } else {
-    const fallback = Buffer.from(webApiKey, 'utf8').toString('base64');
-    db.setSetting(KEY_API_SECRET, `b64:${fallback}`);
+  const canEncrypt = await storage.isAsyncEncryptionAvailable();
+  if (!canEncrypt) {
+    throw new DpapiUnavailableError();
   }
+
+  const encrypted = storage.encryptString(webApiKey).toString('base64');
+  db.setSetting(KEY_USERNAME, username);
+  db.setSetting(KEY_API_SECRET, `dpapi:${encrypted}`);
 }
 
-export async function loadCredentials(db: LocalDatabase): Promise<StoredCredentials | null> {
+export async function loadCredentials(
+  db: LocalDatabase,
+  storage: SafeStorageProvider = safeStorage
+): Promise<StoredCredentials | null> {
   const username = db.getSetting(KEY_USERNAME);
   const storedSecret = db.getSetting(KEY_API_SECRET);
 
@@ -64,16 +84,20 @@ export async function loadCredentials(db: LocalDatabase): Promise<StoredCredenti
   }
 
   try {
-    if (storedSecret.startsWith('dpapi:')) {
-      const canDecrypt = await safeStorage.isAsyncEncryptionAvailable();
-      if (!canDecrypt) {
-        return null;
+    const canEncrypt = await storage.isAsyncEncryptionAvailable();
+    if (!canEncrypt) {
+      if (storedSecret.startsWith('b64:')) {
+        db.deleteSetting(KEY_API_SECRET);
       }
+      return null;
+    }
+
+    if (storedSecret.startsWith('dpapi:')) {
       const buf = Buffer.from(storedSecret.slice('dpapi:'.length), 'base64');
-      const decrypted = await safeStorage.decryptStringAsync(buf);
+      const decrypted = await storage.decryptStringAsync(buf);
       if (decrypted.shouldReEncrypt) {
         try {
-          const reEncrypted = safeStorage.encryptString(decrypted.result).toString('base64');
+          const reEncrypted = storage.encryptString(decrypted.result).toString('base64');
           db.setSetting(KEY_API_SECRET, `dpapi:${reEncrypted}`);
         } catch {
           // Non-fatal: still return the decrypted key for this session
@@ -82,8 +106,15 @@ export async function loadCredentials(db: LocalDatabase): Promise<StoredCredenti
       return { username, webApiKey: decrypted.result };
     }
 
+    // One-time upgrade of legacy b64: secrets to mandatory DPAPI
     if (storedSecret.startsWith('b64:')) {
       const webApiKey = Buffer.from(storedSecret.slice('b64:'.length), 'base64').toString('utf8');
+      if (!API_KEY_PATTERN.test(webApiKey)) {
+        db.deleteSetting(KEY_API_SECRET);
+        return null;
+      }
+      const upgraded = storage.encryptString(webApiKey).toString('base64');
+      db.setSetting(KEY_API_SECRET, `dpapi:${upgraded}`);
       return { username, webApiKey };
     }
 

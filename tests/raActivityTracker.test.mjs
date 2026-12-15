@@ -195,3 +195,166 @@ test('syncPlaySession ignores micro-sessions shorter than 2 minutes', () => {
   tracker.syncPlaySession(null, null);
   assert.equal(db.createdSessions.length, 0);
 });
+
+test('notifyLocalSessionClosed ends local session immediately and prevents stale API echoes from reopening as fake Remote Session', () => {
+  const db = makeMockDb(true);
+  const tracker = new RaActivityTracker(db, () => {});
+  const tStart = 1_700_000_000_000;
+  const startIso = new Date(tStart).toISOString();
+
+  const summaryInGame = {
+    lastGameId: 505,
+    status: 'InGame',
+    richPresenceMsg: 'Castle Corridor · Lv 10',
+    recentlyPlayed: [{ gameId: 505, lastPlayed: startIso }],
+    lastActivity: { lastupdate: startIso },
+  };
+  const emu = {
+    processName: 'mgba.exe',
+    displayName: 'mGBA',
+    sessionMinutes: 10,
+    detectedGameTitle: 'Aria of Sorrow',
+  };
+  const gameObj = {
+    gameId: 505,
+    title: 'Aria of Sorrow',
+    consoleName: 'GBA',
+    coverUrl: '',
+    richPresence: 'Castle Corridor · Lv 10',
+    emulatorName: 'mGBA',
+    sessionMinutes: 10,
+    earnedHardcore: 2,
+    totalAchievements: 10,
+    masteryPct: 20,
+    pointsEarned: 15,
+    pointsTotal: 100,
+    pointsPct: 15,
+    missablesRemaining: 0,
+    nextAchievements: [],
+  };
+
+  // Start local session and play 5 minutes
+  const s1 = tracker.evaluateSession(summaryInGame, emu, tStart);
+  assert.equal(s1.isPlaying, true);
+  assert.equal(s1.isRemote, false);
+  tracker.syncPlaySession(gameObj, 'local', tStart);
+  tracker.syncPlaySession(gameObj, 'local', tStart + 5 * 60_000);
+
+  // User closes local emulator at +5m
+  const tClose = tStart + 5 * 60_000;
+  tracker.notifyLocalSessionClosed(tClose);
+  assert.equal(db.createdSessions.length, 1);
+  assert.equal(db.updatedSessions.at(-1)?.durationMinutes, 5);
+
+  // 5 seconds later, RA API still reports stale status="InGame" and same RP/timestamp -> MUST NOT reopen as Remote!
+  const postClosePoll = tracker.evaluateSession(summaryInGame, null, tClose + 5_000);
+  assert.deepEqual(postClosePoll, { isPlaying: false, isRemote: false, sessionMinutes: 0 });
+
+  // 2 minutes later, user starts playing on a real remote device (new lastPlayed + new RP) -> activates Remote!
+  const tRemote = tClose + 2 * 60_000;
+  const remoteIso = new Date(tRemote).toISOString();
+  const remotePoll = tracker.evaluateSession(
+    {
+      ...summaryInGame,
+      richPresenceMsg: 'Chapel · Lv 11',
+      recentlyPlayed: [{ gameId: 505, lastPlayed: remoteIso }],
+      lastActivity: { lastupdate: remoteIso },
+    },
+    null,
+    tRemote
+  );
+  assert.equal(remotePoll.isPlaying, true);
+  assert.equal(remotePoll.isRemote, true);
+});
+
+test('remote inactivity timeout and handleSystemSuspend discard idle tail and sleep duration', () => {
+  const db = makeMockDb(true);
+  const tracker = new RaActivityTracker(db, () => {});
+  const t0 = 1_700_100_000_000;
+
+  const gameObj = {
+    gameId: 505,
+    title: 'Aria of Sorrow',
+    consoleName: 'GBA',
+    coverUrl: '',
+    richPresence: 'Stage 1',
+    emulatorName: 'Sessão Remota',
+    sessionMinutes: 1,
+    earnedHardcore: 0,
+    totalAchievements: 10,
+    masteryPct: 0,
+    pointsEarned: 0,
+    pointsTotal: 100,
+    pointsPct: 0,
+    missablesRemaining: 0,
+    nextAchievements: [],
+  };
+
+  // Remote session active from t0 to t0 + 12m
+  tracker.evaluateSession(
+    {
+      lastGameId: 505,
+      status: 'InGame',
+      richPresenceMsg: 'Stage 1',
+      recentlyPlayed: [{ gameId: 505, lastPlayed: new Date(t0).toISOString() }],
+      lastActivity: { lastupdate: new Date(t0).toISOString() },
+    },
+    null,
+    t0
+  );
+  tracker.syncPlaySession(gameObj, 'remote', t0);
+
+  const t12m = t0 + 12 * 60_000;
+  tracker.evaluateSession(
+    {
+      lastGameId: 505,
+      status: 'InGame',
+      richPresenceMsg: 'Stage 2',
+      recentlyPlayed: [{ gameId: 505, lastPlayed: new Date(t12m).toISOString() }],
+      lastActivity: { lastupdate: new Date(t12m).toISOString() },
+    },
+    null,
+    t12m
+  );
+  tracker.syncPlaySession(gameObj, 'remote', t12m);
+
+  // At t0 + 18m, API status dropped to Offline (still within 10m window of t12m, no new signal)
+  const t18m = t0 + 18 * 60_000;
+  const cooling = tracker.evaluateSession(
+    {
+      lastGameId: 505,
+      status: 'Offline',
+      richPresenceMsg: 'Stage 2',
+      recentlyPlayed: [{ gameId: 505, lastPlayed: new Date(t12m).toISOString() }],
+      lastActivity: { lastupdate: new Date(t12m).toISOString() },
+    },
+    null,
+    t18m
+  );
+  assert.equal(cooling.isPlaying, true);
+  tracker.syncPlaySession(gameObj, 'remote', t18m);
+
+  // At t0 + 23m (> 10m after t12m), session times out -> recorded duration must be 12m (not 23m!)
+  const t23m = t0 + 23 * 60_000;
+  const expired = tracker.evaluateSession(
+    {
+      lastGameId: 505,
+      status: 'Offline',
+      richPresenceMsg: 'Stage 2',
+      recentlyPlayed: [{ gameId: 505, lastPlayed: new Date(t12m).toISOString() }],
+      lastActivity: { lastupdate: new Date(t12m).toISOString() },
+    },
+    null,
+    t23m
+  );
+  assert.equal(expired.isPlaying, false);
+  tracker.syncPlaySession(null, null, t23m);
+  assert.equal(db.updatedSessions.at(-1)?.durationMinutes, 12);
+
+  // Local session suspended at +4m and woken up 8 hours later -> records 4m (not 484m!)
+  const tLocalStart = t23m + 60_000;
+  tracker.syncPlaySession({ ...gameObj, emulatorName: 'mGBA' }, 'local', tLocalStart);
+  tracker.handleSystemSuspend(tLocalStart + 4 * 60_000);
+  assert.equal(db.createdSessions.length, 2);
+  assert.equal(db.updatedSessions.at(-1)?.durationMinutes, 4);
+});

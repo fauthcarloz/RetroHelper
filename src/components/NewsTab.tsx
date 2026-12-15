@@ -158,7 +158,7 @@ export function NewsTab({
                     key={item.id}
                     type="button"
                     onClick={() => item.url && window.retroHelper?.openExternalUrl(item.url)}
-                    className="rh-list-row w-full -mx-1.5 px-1.5 py-2 text-left cursor-pointer space-y-0.5"
+                    className="rh-list-row w-full px-2 py-2 text-left cursor-pointer space-y-0.5"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5 min-w-0">
@@ -242,7 +242,7 @@ export function NewsTab({
                     key={item.id}
                     type="button"
                     onClick={() => item.url && window.retroHelper?.openExternalUrl(item.url)}
-                    className="rh-list-row group/row relative overflow-hidden w-full flex items-center gap-2.5 -mx-1.5 px-1.5 py-2 text-left cursor-pointer"
+                    className="rh-list-row group/row relative overflow-hidden w-full flex items-center gap-2.5 px-2 py-2 text-left cursor-pointer"
                   >
                     {item.iconUrl && (
                       <div
@@ -327,7 +327,7 @@ export function NewsTab({
                     key={item.id}
                     type="button"
                     onClick={() => item.url && window.retroHelper?.openExternalUrl(item.url)}
-                    className="rh-list-row group/row relative overflow-hidden w-full flex items-center gap-2.5 -mx-1.5 px-1.5 py-2 text-left cursor-pointer"
+                    className="rh-list-row group/row relative overflow-hidden w-full flex items-center gap-2.5 px-2 py-2 text-left cursor-pointer"
                   >
                     {item.iconUrl && (
                       <div
@@ -421,7 +421,7 @@ export function NewsTab({
                     key={item.id}
                     type="button"
                     onClick={() => item.url && window.retroHelper?.openExternalUrl(item.url)}
-                    className="rh-list-row group/row relative overflow-hidden w-full flex items-center gap-2.5 -mx-1.5 px-1.5 py-2 text-left cursor-pointer"
+                    className="rh-list-row group/row relative overflow-hidden w-full flex items-center gap-2.5 px-2 py-2 text-left cursor-pointer"
                   >
                     {item.iconUrl && (
                       <div

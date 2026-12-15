@@ -5,6 +5,7 @@ import {
   extractLastPlayedGame,
   extractRecentAchievements,
   extractUserProfile,
+  mapUserCompletionAwards,
 } from '../dist-electron/electron/services/raMappers.js';
 
 test('extractUserProfile builds avatar fallback and attaches awards', () => {
@@ -84,4 +85,55 @@ test('extractRecentAchievements sorts newest first and caps at 6 items', () => {
 
 test('extractLastPlayedGame returns null when no gameId is present', () => {
   assert.equal(extractLastPlayedGame({ recentlyPlayed: [] }), null);
+});
+
+test('mapUserCompletionAwards includes both Hardcore Mastered and Softcore/Mixed Completed badges and deduplicates upgrades', () => {
+  const mapped = mapUserCompletionAwards([
+    {
+      awardType: 'Mastery/Completion',
+      awardData: 100,
+      awardDataExtra: 0,
+      title: 'Mixed Completion Game',
+      consoleName: 'PS1',
+      imageIcon: '/Images/100.png',
+      awardedAt: '2026-12-10 12:00:00',
+    },
+    {
+      awardType: 'Mastery/Completion',
+      awardData: 200,
+      awardDataExtra: 0,
+      title: 'Upgraded Game',
+      consoleName: 'SNES',
+      imageIcon: '/Images/200.png',
+      awardedAt: '2026-12-01 12:00:00',
+    },
+    {
+      awardType: 'Mastery/Completion',
+      awardData: 200,
+      awardDataExtra: 1,
+      title: 'Upgraded Game',
+      consoleName: 'SNES',
+      imageIcon: '/Images/200.png',
+      awardedAt: '2026-12-12 12:00:00',
+    },
+    {
+      awardType: 'Game Beaten',
+      awardData: 300,
+      awardDataExtra: 1,
+      title: 'Story Only Beaten',
+      consoleName: 'GBA',
+      imageIcon: '/Images/300.png',
+      awardedAt: '2026-12-11 12:00:00',
+    },
+  ]);
+
+  assert.equal(mapped.awardsCount, 2);
+  const mixed = mapped.awards.find((a) => a.title === 'Mixed Completion Game');
+  const mastered = mapped.awards.find((a) => a.title === 'Upgraded Game');
+  assert.equal(mixed?.isHardcore, false);
+  assert.equal(mixed?.awardType, 'Concluído (Softcore)');
+  assert.equal(mastered?.isHardcore, true);
+  assert.equal(mastered?.awardType, 'Mastered (Hardcore)');
+  // Game Beaten is excluded from Profile Badges but tracked in playedGameIds for revision alerts
+  assert.equal(mapped.playedGameIds.has(300), true);
 });

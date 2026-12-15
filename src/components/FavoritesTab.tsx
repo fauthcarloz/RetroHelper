@@ -177,7 +177,7 @@ export function FavoritesTab({
               </div>
 
               <div
-                className="group/suggest relative overflow-hidden rounded-lg -mx-1.5 px-1.5 py-2 space-y-2"
+                className="group/suggest relative overflow-hidden rounded-lg px-2 py-2 space-y-2"
               >
                 {suggestedFavorite.iconUrl && (
                   <div
@@ -280,7 +280,7 @@ export function FavoritesTab({
                   return (
                     <div
                       key={fav.gameId}
-                      className={`rh-list-row group/row relative overflow-hidden -mx-1.5 ${
+                      className={`rh-list-row group/row relative overflow-hidden ${
                         isItemOpen ? 'is-open' : ''
                       }`}
                     >

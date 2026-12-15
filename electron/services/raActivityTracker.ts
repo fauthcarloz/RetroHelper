@@ -208,6 +208,7 @@ interface ActiveSessionRecord {
   consoleName: string;
   source: 'local' | 'remote';
   startedAt: number;
+  lastActiveAt: number;
   earnedAtStart: number;
   lastEarnedDelta: number;
 }
@@ -238,6 +239,12 @@ export class RaActivityTracker {
   private lastObservedLastPlayedTs = 0;
   private sessionActiveUntil = 0;
   private sessionStartedAt: number | null = null;
+  private lastActiveSignalAt = 0;
+
+  // Prevents closed local sessions from resurrecting as fake "Remote Sessions" on the next poll
+  private localCloseCutoffTs = 0;
+  private localCloseGameId: number | null = null;
+  private localCloseRpSnapshot: string | null = null;
 
   constructor(db: LocalDatabase, onEventEmit: (event: IslandEventPayload) => void) {
     this.db = db;
@@ -257,6 +264,10 @@ export class RaActivityTracker {
     this.lastObservedLastPlayedTs = 0;
     this.sessionActiveUntil = 0;
     this.sessionStartedAt = null;
+    this.lastActiveSignalAt = 0;
+    this.localCloseCutoffTs = 0;
+    this.localCloseGameId = null;
+    this.localCloseRpSnapshot = null;
   }
 
   public clearAreaAlerts(): void {
@@ -265,11 +276,49 @@ export class RaActivityTracker {
     this.noAreaTicksByGame.clear();
   }
 
+  /**
+   * Called immediately when a local emulator closes while a local session was running.
+   * Flushes the session right away and requires fresh API activity newer than the close
+   * moment before activating a Remote Session.
+   */
+  public notifyLocalSessionClosed(now = Date.now()): void {
+    this.clearAreaAlerts();
+    if (this.activeSession && this.activeSession.source === 'local') {
+      this.activeSession.lastActiveAt = Math.max(this.activeSession.lastActiveAt, now);
+      this.flushActiveSessionToDb(this.activeSession, now);
+      this.activeSession = null;
+    }
+    this.localCloseCutoffTs = Math.max(now, this.lastObservedLastPlayedTs);
+    this.localCloseGameId = this.lastObservedGameId;
+    this.localCloseRpSnapshot = this.lastObservedRichPresence;
+    this.sessionActiveUntil = 0;
+    this.sessionStartedAt = null;
+    this.lastActiveSignalAt = 0;
+  }
+
+  /**
+   * Called when Windows enters sleep / hibernate (`powerMonitor.on('suspend')`),
+   * ensuring sleep hours are never counted in play_sessions.
+   */
+  public handleSystemSuspend(now = Date.now()): void {
+    if (this.activeSession) {
+      const effectiveEnd =
+        this.activeSession.source === 'local'
+          ? now
+          : Math.min(now, Math.max(this.activeSession.startedAt, this.activeSession.lastActiveAt));
+      this.flushActiveSessionToDb(this.activeSession, effectiveEnd);
+      this.activeSession = null;
+    }
+    this.sessionActiveUntil = 0;
+    this.sessionStartedAt = null;
+    this.lastActiveSignalAt = 0;
+  }
+
   public evaluateSession(
     summary: Awaited<ReturnType<typeof getUserSummary>>,
-    localEmulator: ActiveEmulatorInfo | null
+    localEmulator: ActiveEmulatorInfo | null,
+    now = Date.now()
   ): { isPlaying: boolean; isRemote: boolean; sessionMinutes: number } {
-    const now = Date.now();
     const recent = summary.recentlyPlayed?.[0];
     const currentGameId = Number(summary.lastGameId || recent?.gameId || 0);
     const currentRp = String(summary.richPresenceMsg ?? '').trim();
@@ -281,9 +330,42 @@ export class RaActivityTracker {
     const latestApiTs = Math.max(recentPlayedTs, lastActivityTs);
     const isStatusInGame = String(summary.status ?? '').trim().toLowerCase() === 'ingame';
 
-    const hasRecentApiActivity =
-      isStatusInGame ||
-      (latestApiTs > 0 && now - latestApiTs <= SESSION_ACTIVITY_TIMEOUT_MS);
+    if (localEmulator) {
+      // Local emulator reopened: lift any previous local-close suppression
+      this.localCloseCutoffTs = 0;
+      this.localCloseGameId = null;
+      this.localCloseRpSnapshot = null;
+    } else if (this.localCloseCutoffTs > 0) {
+      const hasPostCloseNewActivity =
+        currentGameId > 0 &&
+        ((latestApiTs > 0 && latestApiTs > this.localCloseCutoffTs) ||
+          (this.localCloseGameId !== null && currentGameId !== this.localCloseGameId) ||
+          (currentRp.length > 0 &&
+            this.localCloseRpSnapshot !== null &&
+            currentRp !== this.localCloseRpSnapshot));
+
+      if (!hasPostCloseNewActivity) {
+        if (currentGameId > 0) {
+          this.lastObservedGameId = currentGameId;
+          this.lastObservedRichPresence = currentRp;
+          if (latestApiTs > 0) {
+            this.lastObservedLastPlayedTs = latestApiTs;
+          }
+        }
+        this.sessionStartedAt = null;
+        this.sessionActiveUntil = 0;
+        return { isPlaying: false, isRemote: false, sessionMinutes: 0 };
+      }
+
+      // Genuine remote activity observed after local emulator closed
+      this.localCloseCutoffTs = 0;
+      this.localCloseGameId = null;
+      this.localCloseRpSnapshot = null;
+    }
+
+    const withinRecentWindow =
+      latestApiTs > 0 && now - latestApiTs <= SESSION_ACTIVITY_TIMEOUT_MS;
+    const hasRecentApiActivity = isStatusInGame || withinRecentWindow;
 
     const changedWhileRunning =
       this.lastObservedGameId !== null &&
@@ -300,24 +382,38 @@ export class RaActivityTracker {
       }
     }
 
+    const isStartingNewSession = this.sessionStartedAt === null;
+
     if (hasRecentApiActivity || changedWhileRunning) {
-      this.sessionActiveUntil = now + SESSION_ACTIVITY_TIMEOUT_MS;
-      if (this.sessionStartedAt === null) {
-        this.sessionStartedAt =
-          latestApiTs > 0 && now - latestApiTs <= SESSION_ACTIVITY_TIMEOUT_MS
-            ? Math.min(now, latestApiTs)
-            : now;
+      if (isStartingNewSession) {
+        const initialTs = withinRecentWindow ? Math.min(now, latestApiTs) : now;
+        this.sessionStartedAt = initialTs;
+        this.lastActiveSignalAt = isStatusInGame || localEmulator ? now : initialTs;
+      }
+
+      const hasLivePulse = Boolean(localEmulator) || isStatusInGame || changedWhileRunning;
+      if (hasLivePulse) {
+        this.lastActiveSignalAt = now;
+        this.sessionActiveUntil = now + SESSION_ACTIVITY_TIMEOUT_MS;
+      } else if (withinRecentWindow) {
+        this.lastActiveSignalAt = Math.max(this.lastActiveSignalAt, latestApiTs);
+        this.sessionActiveUntil = Math.max(
+          this.sessionActiveUntil,
+          latestApiTs + SESSION_ACTIVITY_TIMEOUT_MS
+        );
       }
     }
 
     const isConfirmedActive = currentGameId > 0 && now <= this.sessionActiveUntil;
     if (!isConfirmedActive) {
       this.sessionStartedAt = null;
+      this.lastActiveSignalAt = 0;
       return { isPlaying: false, isRemote: false, sessionMinutes: 0 };
     }
 
     const startedAt = this.sessionStartedAt ?? now;
-    const apiMinutes = Math.max(1, Math.floor((now - startedAt) / 60_000));
+    const effectiveEnd = Math.max(startedAt, this.lastActiveSignalAt || now);
+    const apiMinutes = Math.max(1, Math.floor((effectiveEnd - startedAt) / 60_000));
 
     if (localEmulator) {
       return {
@@ -330,8 +426,9 @@ export class RaActivityTracker {
     return { isPlaying: true, isRemote: true, sessionMinutes: apiMinutes };
   }
 
-  private flushActiveSessionToDb(session: ActiveSessionRecord, now: number): void {
-    const mins = Math.floor((now - session.startedAt) / 60_000);
+  private flushActiveSessionToDb(session: ActiveSessionRecord, endedAt: number): void {
+    const safeEnd = Math.max(session.startedAt, endedAt);
+    const mins = Math.floor((safeEnd - session.startedAt) / 60_000);
     if (mins < MIN_PERSISTED_SESSION_MINUTES) {
       return;
     }
@@ -346,21 +443,30 @@ export class RaActivityTracker {
       });
     }
 
-    this.db.updatePlaySession(session.dbSessionId, now, mins, session.lastEarnedDelta);
+    this.db.updatePlaySession(session.dbSessionId, safeEnd, mins, session.lastEarnedDelta);
   }
 
   public syncPlaySession(
     game: ActiveGameState | null,
-    source: 'local' | 'remote' | null
+    source: 'local' | 'remote' | null,
+    now = Date.now()
   ): void {
-    const now = Date.now();
     if (!game || !source) {
       if (this.activeSession) {
-        this.flushActiveSessionToDb(this.activeSession, now);
+        const effectiveEnd = Math.min(
+          now,
+          Math.max(this.activeSession.startedAt, this.activeSession.lastActiveAt)
+        );
+        this.flushActiveSessionToDb(this.activeSession, effectiveEnd);
         this.activeSession = null;
       }
       return;
     }
+
+    const signalTs =
+      this.lastActiveSignalAt >= now - SESSION_ACTIVITY_TIMEOUT_MS && this.lastActiveSignalAt > 0
+        ? Math.min(now, this.lastActiveSignalAt)
+        : now;
 
     if (
       !this.activeSession ||
@@ -368,7 +474,11 @@ export class RaActivityTracker {
       this.activeSession.source !== source
     ) {
       if (this.activeSession) {
-        this.flushActiveSessionToDb(this.activeSession, now);
+        const prevEnd = Math.min(
+          now,
+          Math.max(this.activeSession.startedAt, this.activeSession.lastActiveAt)
+        );
+        this.flushActiveSessionToDb(this.activeSession, prevEnd);
       }
       this.activeSession = {
         dbSessionId: null,
@@ -377,17 +487,24 @@ export class RaActivityTracker {
         consoleName: game.consoleName,
         source,
         startedAt: now,
+        lastActiveAt: Math.max(now, signalTs),
         earnedAtStart: game.earnedHardcore,
         lastEarnedDelta: 0,
       };
       return;
     }
 
+    if (source === 'local') {
+      this.activeSession.lastActiveAt = now;
+    } else if (signalTs > this.activeSession.lastActiveAt) {
+      this.activeSession.lastActiveAt = signalTs;
+    }
+
     this.activeSession.lastEarnedDelta = Math.max(
       0,
       game.earnedHardcore - this.activeSession.earnedAtStart
     );
-    this.flushActiveSessionToDb(this.activeSession, now);
+    this.flushActiveSessionToDb(this.activeSession, this.activeSession.lastActiveAt);
   }
 
   private getNormalizedTarget(

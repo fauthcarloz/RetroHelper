@@ -37,6 +37,7 @@ export function AccountSetupForm({
       return true;
     }
   });
+  const [loginSettingReady, setLoginSettingReady] = useState(false);
   const [updatingLoginSetting, setUpdatingLoginSetting] = useState(false);
 
   const [usernameTouched, setUsernameTouched] = useState(false);
@@ -49,16 +50,21 @@ export function AccountSetupForm({
 
   useEffect(() => {
     let active = true;
-    void window.retroHelper?.getOpenAtLogin().then((enabled) => {
-      if (!active) return;
-      const val = Boolean(enabled);
-      setOpenAtLogin(val);
-      try {
-        window.localStorage.setItem('rh.openAtLogin', val ? '1' : '0');
-      } catch {
-        // Ignore storage errors
-      }
-    });
+    if (!window.retroHelper?.getOpenAtLogin) {
+      setLoginSettingReady(true);
+    } else {
+      void window.retroHelper.getOpenAtLogin().then((enabled) => {
+        if (!active) return;
+        const val = Boolean(enabled);
+        setOpenAtLogin(val);
+        setLoginSettingReady(true);
+        try {
+          window.localStorage.setItem('rh.openAtLogin', val ? '1' : '0');
+        } catch {
+          // Ignore storage errors
+        }
+      });
+    }
     return () => {
       active = false;
       if (closeTimerRef.current !== null) {
@@ -252,13 +258,17 @@ export function AccountSetupForm({
             aria-checked={openAtLogin}
             disabled={updatingLoginSetting}
             onClick={() => void handleToggleOpenAtLogin()}
-            className="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer disabled:opacity-60"
+            className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full cursor-pointer disabled:opacity-60 ${
+              loginSettingReady ? 'transition-colors' : ''
+            }`}
             style={{
               background: openAtLogin ? 'var(--accent)' : 'rgba(255, 255, 255, 0.16)',
             }}
           >
             <span
-              className="inline-block h-3.5 w-3.5 rounded-full transition-transform"
+              className={`inline-block h-3.5 w-3.5 rounded-full ${
+                loginSettingReady ? 'transition-transform' : ''
+              }`}
               style={{
                 background: openAtLogin ? '#101816' : 'var(--ink)',
                 transform: openAtLogin ? 'translateX(18px)' : 'translateX(3px)',

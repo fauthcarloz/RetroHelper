@@ -10,9 +10,9 @@ export interface TrophyTierInfo {
 
 /**
  * Maps RetroAchievements point values to the 4 Trophy Tiers:
- * - 1 to 5 pts: Bronze
- * - 10 pts (6 to 24): Silver (Prata)
- * - 25 pts (25 to 49): Gold (Ouro)
+ * - 1 to 9 pts: Bronze
+ * - 10 to 24 pts: Silver (Prata)
+ * - 25 to 49 pts: Gold (Ouro)
  * - 50 to 100+ pts: Diamond (Diamante)
  */
 export function getTrophyTierInfo(points: number): TrophyTierInfo {

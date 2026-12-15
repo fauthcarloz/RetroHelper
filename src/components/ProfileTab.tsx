@@ -274,12 +274,16 @@ export function ProfileTab({
                       onScroll={() => setHoveredAward(null)}
                     >
                       {snapshot.profile.awards.map((aw, idx) => {
+                        const isSoftcoreAward = aw.isHardcore === false;
+                        const tooltipLabel = isSoftcoreAward
+                          ? `${aw.title} · Concluído (SC)`
+                          : aw.title;
                         const showTooltip = (el: HTMLElement) => {
                           const rect = el.getBoundingClientRect();
                           const islandEl = el.closest('.dynamic-island');
                           const bounds = islandEl?.getBoundingClientRect();
                           setHoveredAward({
-                            title: aw.title,
+                            title: tooltipLabel,
                             anchorCenterX: rect.left + rect.width / 2,
                             anchorTop: rect.top,
                             anchorBottom: rect.bottom,
@@ -297,7 +301,7 @@ export function ProfileTab({
                             onMouseLeave={() => setHoveredAward(null)}
                             onFocus={(e) => showTooltip(e.currentTarget)}
                             onBlur={() => setHoveredAward(null)}
-                            aria-label={aw.title}
+                            aria-label={tooltipLabel}
                             style={
                               {
                                 '--badge-delay': `${Math.min(idx, 15) * 18}ms`,
@@ -312,18 +316,32 @@ export function ProfileTab({
                                 style={{ backgroundImage: `url("${aw.iconUrl}")` }}
                               />
                             )}
-                            <img
-                              src={aw.iconUrl}
-                              alt={aw.title}
-                              width={40}
-                              height={40}
-                              onError={(e) => {
-                                if (e.currentTarget.src !== FALLBACK_BADGE_SVG) {
-                                  e.currentTarget.src = FALLBACK_BADGE_SVG;
-                                }
-                              }}
-                              className="rh-badge-icon relative w-10 h-10 rounded-md object-cover"
-                            />
+                            <div className="relative">
+                              <img
+                                src={aw.iconUrl}
+                                alt={tooltipLabel}
+                                width={40}
+                                height={40}
+                                onError={(e) => {
+                                  if (e.currentTarget.src !== FALLBACK_BADGE_SVG) {
+                                    e.currentTarget.src = FALLBACK_BADGE_SVG;
+                                  }
+                                }}
+                                className={`rh-badge-icon relative w-10 h-10 rounded-md object-cover ${
+                                  isSoftcoreAward
+                                    ? 'ring-1 ring-slate-300/45'
+                                    : 'ring-1 ring-[#eec34e]/35'
+                                }`}
+                              />
+                              {isSoftcoreAward && (
+                                <span
+                                  aria-hidden="true"
+                                  className="mono absolute -bottom-0.5 -right-0.5 px-1 py-px text-[8px] leading-none font-bold rounded bg-slate-900/90 text-slate-200 border border-slate-300/40"
+                                >
+                                  SC
+                                </span>
+                              )}
+                            </div>
                           </button>
                         );
                       })}
@@ -360,7 +378,7 @@ export function ProfileTab({
               )
             }
             aria-label={`Abrir ${snapshot.lastGame.title} no RetroAchievements`}
-            className="rh-list-row group/row relative overflow-hidden w-full -mx-1.5 px-1.5 py-1.5 space-y-2 text-left cursor-pointer"
+            className="rh-list-row group/row relative overflow-hidden w-full px-2 py-2 space-y-2 text-left cursor-pointer"
           >
             {snapshot.lastGame.coverUrl && (
               <div
@@ -527,7 +545,7 @@ export function ProfileTab({
               return (
                 <div
                   key={itemKey}
-                  className={`rh-list-row group/row relative overflow-hidden -mx-1.5 ${
+                  className={`rh-list-row group/row relative overflow-hidden ${
                     isItemOpen ? 'is-open' : ''
                   }`}
                 >

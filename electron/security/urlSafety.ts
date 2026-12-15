@@ -1,10 +1,21 @@
-const ALLOWED_RA_HOSTS = new Set([
-  'retroachievements.org',
-  'www.retroachievements.org',
-  'docs.retroachievements.org',
-]);
-
 export function isAllowedExternalRaUrl(rawUrl: unknown): rawUrl is string {
+  if (typeof rawUrl !== 'string') return false;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return false;
+
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
+      return false;
+    }
+    const host = parsed.hostname.toLowerCase();
+    return host === 'retroachievements.org' || host.endsWith('.retroachievements.org');
+  } catch {
+    return false;
+  }
+}
+
+export function isAllowedOfficialNewsUrl(rawUrl: unknown): rawUrl is string {
   if (typeof rawUrl !== 'string') return false;
   const trimmed = rawUrl.trim();
   if (!trimmed) return false;
@@ -13,7 +24,9 @@ export function isAllowedExternalRaUrl(rawUrl: unknown): rawUrl is string {
     const parsed = new URL(trimmed);
     return (
       parsed.protocol === 'https:' &&
-      ALLOWED_RA_HOSTS.has(parsed.hostname.toLowerCase())
+      !parsed.username &&
+      !parsed.password &&
+      Boolean(parsed.hostname)
     );
   } catch {
     return false;

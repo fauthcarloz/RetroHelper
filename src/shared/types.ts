@@ -51,6 +51,7 @@ export interface ProfileAwardItem {
   id: string;
   title: string;
   awardType: string;
+  isHardcore?: boolean;
   iconUrl: string;
   consoleName?: string;
   awardedAtLabel?: string;

@@ -1,4 +1,4 @@
-import type { getUserSummary } from '@retroachievements/api';
+import type { getUserAwards, getUserSummary } from '@retroachievements/api';
 import { getTrophyTierInfo } from '../../src/shared/trophy';
 import type {
   IncompleteGameItem,
@@ -8,12 +8,77 @@ import type {
   UserProfileSummary,
 } from '../../src/shared/types';
 import {
+  DEMO_AOTW_COVER,
   DEMO_BADGE_PHOTO,
   DEMO_SNES_COVER,
   RA_MEDIA_BASE,
   daysSinceRaTimestamp,
   parseRaTimestamp,
 } from './raNewsService';
+
+export function mapUserCompletionAwards(
+  visibleUserAwards: Awaited<ReturnType<typeof getUserAwards>>['visibleUserAwards']
+): {
+  awards: ProfileAwardItem[];
+  awardsCount: number;
+  playedGameIds: Set<number>;
+} {
+  const visible = visibleUserAwards ?? [];
+  const playedGameIds = new Set<number>();
+  const dedupedByGame = new Map<string, (typeof visible)[number]>();
+
+  for (const aw of visible) {
+    const isGameAward =
+      aw.awardType === 'Mastery/Completion' || aw.awardType === 'Game Beaten';
+    const gameId = Number(aw.awardData) || 0;
+    if (isGameAward && gameId > 0) {
+      playedGameIds.add(gameId);
+    }
+
+    // Include both Hardcore Mastered (awardDataExtra === 1) and Softcore/Mixed Completed
+    // (awardDataExtra === 0) awards, while excluding Game Beaten (partial completion) and site events.
+    const extra = Number(aw.awardDataExtra);
+    if (aw.awardType !== 'Mastery/Completion' || (extra !== 1 && extra !== 0)) {
+      continue;
+    }
+
+    const key = gameId > 0 ? `game-${gameId}` : `other-${aw.awardType}-${aw.awardData}-${extra}`;
+    const existing = dedupedByGame.get(key);
+    if (!existing || extra > Number(existing.awardDataExtra)) {
+      dedupedByGame.set(key, aw);
+    }
+  }
+
+  const uniqueAwards = Array.from(dedupedByGame.values());
+  const awards: ProfileAwardItem[] = uniqueAwards.map((aw, idx) => {
+    const rawIcon = aw.imageIcon;
+    const iconUrl = rawIcon
+      ? rawIcon.startsWith('http')
+        ? rawIcon
+        : `${RA_MEDIA_BASE}${rawIcon}`
+      : DEMO_AOTW_COVER;
+    const gameId = Number(aw.awardData) || 0;
+    const isHardcore = Number(aw.awardDataExtra) === 1;
+    const days = daysSinceRaTimestamp(aw.awardedAt);
+
+    return {
+      id: `award-${aw.awardType}-${aw.awardData}-${aw.awardDataExtra}-${idx}`,
+      title: aw.title || aw.awardType || 'Badge RA',
+      awardType: isHardcore ? 'Mastered (Hardcore)' : 'Concluído (Softcore)',
+      isHardcore,
+      iconUrl,
+      consoleName: aw.consoleName || undefined,
+      awardedAtLabel: days === 0 ? 'Hoje' : `há ${days}d`,
+      url: gameId > 0 ? `https://retroachievements.org/game/${gameId}` : undefined,
+    };
+  });
+
+  return {
+    awards,
+    awardsCount: awards.length,
+    playedGameIds,
+  };
+}
 
 export function extractUserProfile(
   username: string,
