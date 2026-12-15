@@ -386,11 +386,11 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
       {!expanded && !hasCapsuleWideContent && (
         <div
           aria-hidden="true"
-          className={`absolute w-[78px] h-[34px] pointer-events-auto z-10 ${
-            isDragging ? 'cursor-grabbing' : 'cursor-pointer'
-          }`}
+          className={`absolute w-[72px] pointer-events-auto z-10 ${
+            isIdlePeek ? 'h-[20px]' : 'h-[34px]'
+          } ${isDragging ? 'cursor-grabbing' : 'cursor-pointer'}`}
           style={{
-            left: `${Math.max(0, livePlacement.localLeftCollapsedIdle - 18)}px`,
+            left: `${Math.max(0, livePlacement.localLeftCollapsedIdle - 15)}px`,
             top: dockEdge === 'top' ? 0 : undefined,
             bottom: dockEdge === 'bottom' ? 0 : undefined,
           }}
