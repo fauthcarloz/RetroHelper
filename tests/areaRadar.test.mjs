@@ -6,6 +6,7 @@ import {
   hasAreaContextInRichPresence,
   normalizeAreaText,
 } from '../dist-electron/electron/services/raActivityTracker.js';
+import { parseRetroArchUnlockLine } from '../dist-electron/electron/services/retroArchLogWatcher.js';
 
 function makeTarget(title, description) {
   return `${normalizeAreaText(title)} ${normalizeAreaText(description)}`;
@@ -140,4 +141,48 @@ test('RaActivityTracker emits one-time radar_unavailable notification after 2 ge
   // Tick 3 generic RP -> does not spam
   tracker.processGameProgress(gameProgress, 'Playing Classic Action · HP 80', true, meta);
   assert.equal(events.length, 1);
+});
+
+test('normalizes Roman numerals, chapters, floors, and boss contexts', () => {
+  assert.ok(findAreaMatch('Chapter IV · Castle', makeTarget('Secret', 'Complete Chapter 4 without healing')));
+  assert.ok(findAreaMatch('Tower 3F · HP 90', makeTarget('Floor Treasure', 'Open chest on 3rd Floor')));
+  assert.ok(findAreaMatch('Dungeon Basement 2', makeTarget('Hidden Key', 'Grab key in B2F')));
+  assert.equal(hasAreaContextInRichPresence('Boss: Sephiroth', 'Final Fantasy VII'), true);
+  assert.equal(hasAreaContextInRichPresence('Day 2 · Morning', 'Persona 4'), true);
+});
+
+test('blocks false positives from filler words, title words, and partial word prefixes', () => {
+  assert.equal(
+    findAreaMatch('In Dark Cave · HP 100', makeTarget('Dark Knight', 'Defeat the Dark Knight')),
+    null
+  );
+  assert.equal(
+    findAreaMatch('Gold Mine B1', makeTarget('Rich Hero', 'Collect 500 Gold')),
+    null
+  );
+  assert.equal(
+    findAreaMatch('Port Town · Lv 5', makeTarget('Magic Portal', 'Enter the Portal')),
+    null
+  );
+  assert.equal(
+    findAreaMatch(
+      'Playing Symphony of the Night · Castle',
+      makeTarget('Night Owl', 'Finish the run in one night'),
+      'Symphony of the Night'
+    ),
+    null
+  );
+  assert.ok(findAreaMatch('Exploring Dark Cave', makeTarget('Bat', 'Defeat the boss in Dark Cave')));
+});
+
+test('parseRetroArchUnlockLine extracts rcheevos achievement IDs and ignores noise', () => {
+  assert.equal(
+    parseRetroArchUnlockLine('[INFO] [RCHEEVOS]: Awarding achievement 12345 (First Step)'),
+    12345
+  );
+  assert.equal(
+    parseRetroArchUnlockLine('[INFO] [RCHEEVOS] Achievement #9876 unlocked'),
+    9876
+  );
+  assert.equal(parseRetroArchUnlockLine('[INFO] [Video]: Set frame rate to 60fps'), null);
 });

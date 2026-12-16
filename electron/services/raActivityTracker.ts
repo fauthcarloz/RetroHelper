@@ -24,11 +24,23 @@ const AREA_STOP_WORDS = new Set([
   'zone',
   'area',
   'act',
+  'ato',
   'floor',
+  'basement',
   'room',
   'map',
   'mission',
   'quest',
+  'day',
+  'dia',
+  'disc',
+  'disco',
+  'phase',
+  'fase',
+  'round',
+  'boss',
+  'chefe',
+  'fighting',
   'mode',
   'modo',
   'hardcore',
@@ -60,7 +72,77 @@ const AREA_STOP_WORDS = new Set([
   'nas',
   'the',
   'and',
+  'exploring',
+  'battle',
+  'combat',
+  'overworld',
+  'dark',
+  'light',
+  'gold',
+  'silver',
+  'bronze',
+  'great',
+  'grand',
+  'small',
+  'little',
+  'long',
+  'short',
+  'high',
+  'low',
+  'true',
+  'false',
+  'good',
+  'evil',
+  'secret',
+  'hidden',
+  'bonus',
+  'final',
+  'last',
+  'first',
+  'next',
+  'back',
+  'left',
+  'right',
+  'north',
+  'south',
+  'east',
+  'west',
+  'upper',
+  'lower',
+  'inner',
+  'outer',
+  'defeat',
+  'collect',
+  'find',
+  'open',
+  'reach',
+  'enter',
+  'leave',
+  'before',
+  'after',
+  'without',
+  'using',
+  'only',
+  'clear',
+  'cleared',
+  'complete',
+  'completed',
 ]);
+
+const ROMAN_NUMERALS: Record<string, string> = {
+  xii: '12',
+  xi: '11',
+  x: '10',
+  ix: '9',
+  viii: '8',
+  vii: '7',
+  vi: '6',
+  v: '5',
+  iv: '4',
+  iii: '3',
+  ii: '2',
+  i: '1',
+};
 
 export function normalizeAreaText(str: string): string {
   return str
@@ -72,7 +154,15 @@ export function normalizeAreaText(str: string): string {
     .replace(/\bft\.?\s+/g, 'fort ')
     .replace(/\bpt\.?\s+/g, 'part ')
     .replace(/\bch\.?\s+/g, 'chapter ')
-    .replace(/\bep\.?\s+/g, 'episode ');
+    .replace(/\bep\.?\s+/g, 'episode ')
+    .replace(/\b(\d+)(?:st|nd|rd|th)?\s+floor\b/g, 'floor $1')
+    .replace(/\bb(\d+)f\b/g, 'basement $1')
+    .replace(/\bbasement\s+(\d+)\b/g, 'basement $1')
+    .replace(/\b(\d+)f\b/g, 'floor $1')
+    .replace(
+      /\b(stage|level|world|zone|area|act|ato|chapter|capitulo|floor|basement|room|map|mission|quest|day|dia|disc|disco|phase|fase|round|part|episode)\s+(xii|xi|x|ix|viii|vii|vi|v|iv|iii|ii|i)\b/g,
+      (_m, prefix: string, roman: string) => `${prefix} ${ROMAN_NUMERALS[roman] ?? roman}`
+    );
 }
 
 function escapeRegex(value: string): string {
@@ -130,9 +220,9 @@ export function hasAreaContextInRichPresence(
       .filter((w) => w.length >= 3)
   );
 
-  // Explicit stage/floor/world/act codes always count as area context
+  // Explicit stage/floor/world/act/chapter/day/boss codes always count as area context
   if (
-    /\b(?:(?:stage|level|world|zone|area|act|chapter|capitulo|floor|room|map|mission|quest)\s+[a-z0-9-]+|\d+-\d+|[bf]\d+[bf]?|\d+[f])\b/.test(
+    /\b(?:(?:stage|level|world|zone|area|act|ato|chapter|capitulo|floor|basement|room|map|mission|quest|day|dia|disc|disco|phase|fase|round)\s+[a-z0-9-]+|(?:boss|chefe|fighting|vs\.?)\s+[a-z0-9-]{3,}|\d+-\d+|[bf]\d+[bf]?|\d+[f])\b/.test(
       rpNorm
     )
   ) {
@@ -155,13 +245,19 @@ export function hasAreaContextInRichPresence(
 
 export function findAreaMatch(
   richPresence: string | undefined,
-  normalizedTarget: string
+  normalizedTarget: string,
+  gameTitle?: string
 ): string | null {
   if (!richPresence) return null;
 
   const rpNorm = normalizeAreaText(richPresence);
+  const titleWords = new Set(
+    normalizeAreaText(gameTitle ?? '')
+      .split(/[^a-z0-9]+/)
+      .filter((w) => w.length >= 3)
+  );
 
-  // 1. Full segments split by common Rich Presence delimiters (preserving "World 1-1", "Mt. Moon")
+  // 1. Full segments split by common Rich Presence delimiters (preserving "World 1-1", "Mt. Moon", "Dark Cave")
   const segments = rpNorm
     .split(/[·|/:()[\],]+|\s+-\s+/)
     .map((s) => s.trim())
@@ -173,9 +269,24 @@ export function findAreaMatch(
     }
   }
 
-  // 2. Explicit stage/floor/world/act phrases and numeric stage codes (e.g. "stage 4", "world 3-2", "1-1", "b2f")
+  // 1b. Adjacent 2-word phrases from segments (e.g. "Exploring Dark Cave" -> "dark cave")
+  for (const seg of segments) {
+    const segTokens = seg.split(/[^a-z0-9]+/).filter((t) => t.length >= 2);
+    for (let i = 0; i < segTokens.length - 1; i++) {
+      const a = segTokens[i];
+      const b = segTokens[i + 1];
+      if (a === 'in' || a === 'at' || a === 'on' || a === 'the' || a === 'exploring') continue;
+      if (titleWords.has(a) && titleWords.has(b)) continue;
+      const bigram = `${a} ${b}`;
+      if (bigram.length >= 6 && new RegExp(`\\b${escapeRegex(bigram)}\\b`).test(normalizedTarget)) {
+        return bigram;
+      }
+    }
+  }
+
+  // 2. Explicit stage/floor/world/act/chapter/day phrases and numeric stage codes
   const codeMatches = rpNorm.match(
-    /\b(?:(?:stage|level|world|zone|area|act|chapter|capitulo|floor|room|map|mission|quest)\s+[a-z0-9-]+|\d+-\d+|[bf]\d+[bf]?|\d+[f])\b/g
+    /\b(?:(?:stage|level|world|zone|area|act|ato|chapter|capitulo|floor|basement|room|map|mission|quest|day|dia|disc|disco|phase|fase|round)\s+[a-z0-9-]+|\d+-\d+|[bf]\d+[bf]?|\d+[f])\b/g
   );
   if (codeMatches) {
     for (const code of codeMatches) {
@@ -186,13 +297,21 @@ export function findAreaMatch(
     }
   }
 
-  // 3. Individual meaningful words (>= 4 chars, prefix-boundary match so plurals/inflections work without substring noise)
+  // 3. Individual meaningful words (>= 4 chars, exact word or safe plural boundary to avoid "port"->"portal" noise)
   const words = rpNorm
     .split(/[^a-z0-9]+/)
-    .filter((w) => w.length >= 4 && !AREA_STOP_WORDS.has(w) && !/^(lv|lvl|hp|mp|exp)\d*$/.test(w));
+    .filter(
+      (w) =>
+        w.length >= 4 &&
+        !AREA_STOP_WORDS.has(w) &&
+        !GENERIC_RP_WORDS.has(w) &&
+        !titleWords.has(w) &&
+        !/^(lv|lvl|hp|mp|exp|pt|pts)\d*$/.test(w) &&
+        !/^\d+$/.test(w)
+    );
 
   for (const word of words) {
-    const re = new RegExp(`\\b${escapeRegex(word)}`);
+    const re = new RegExp(`\\b${escapeRegex(word)}(?:s|es)?\\b`);
     if (re.test(normalizedTarget)) {
       return word;
     }
@@ -621,7 +740,7 @@ export class RaActivityTracker {
           if (isMissable) {
             missablesRemaining += 1;
             const normalizedTarget = normalizedTargets.get(id) ?? '';
-            const areaToken = findAreaMatch(richPresenceMsg, normalizedTarget);
+            const areaToken = findAreaMatch(richPresenceMsg, normalizedTarget, gameProgress.title);
             if (areaToken) {
               matchesArea = true;
               areaMissablesCount += 1;

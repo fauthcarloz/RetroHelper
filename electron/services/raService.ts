@@ -46,6 +46,8 @@ import {
 } from './raNewsService';
 import { buildDemoEventPayload, buildDemoSnapshot } from './demoSnapshot';
 import { RaActivityTracker } from './raActivityTracker';
+import { RetroArchLogWatcher } from './retroArchLogWatcher';
+import { getTrophyTierInfo } from '../../src/shared/trophy';
 import {
   classifyApiError,
   computeBackoffDelayMs,
@@ -96,6 +98,7 @@ export class RetroHelperCoordinator {
   private readonly db: LocalDatabase;
   private readonly newsService: RaNewsService;
   private readonly activityTracker: RaActivityTracker;
+  private readonly retroArchWatcher: RetroArchLogWatcher;
   private readonly onSnapshotChange: (snapshot: RetroHelperSnapshot) => void;
   private readonly onEventEmit: (event: IslandEventPayload) => void;
   private readonly onOsNotification?: (title: string, body: string) => void;
@@ -162,6 +165,9 @@ export class RetroHelperCoordinator {
     this.db = options.db;
     this.newsService = new RaNewsService(options.db);
     this.activityTracker = new RaActivityTracker(options.db, options.onEventEmit);
+    this.retroArchWatcher = new RetroArchLogWatcher((achievementId) => {
+      this.handleRetroArchUnlock(achievementId);
+    });
     this.onSnapshotChange = options.onSnapshotChange;
     this.onEventEmit = options.onEventEmit;
     this.onOsNotification = options.onOsNotification;
@@ -189,6 +195,7 @@ export class RetroHelperCoordinator {
       clearTimeout(this.previewTimeoutTimer);
       this.previewTimeoutTimer = null;
     }
+    this.retroArchWatcher.destroy();
     this.activityTracker.syncPlaySession(null, null);
   }
 
@@ -264,6 +271,9 @@ export class RetroHelperCoordinator {
     if (wasOpen !== isOpen) {
       this.scheduleNextPoll(400);
     }
+
+    const isRetroArch = Boolean(info && info.processName.toLowerCase().includes('retroarch'));
+    this.retroArchWatcher.setRunning(isRetroArch);
 
     this.broadcastSnapshot();
   }
@@ -609,11 +619,45 @@ export class RetroHelperCoordinator {
       await this.syncLiveAccount();
       const isFast = Boolean(this.emulatorInfo) || this.liveConfirmedPlaying;
       const baseDelay =
-        isFast && this.cachedCreds && !this.forceDemoMode ? 5_000 : 45_000;
+        isFast && this.cachedCreds && !this.forceDemoMode ? 3_000 : 45_000;
       const backoffRemaining = Math.max(0, this.backoffUntil - Date.now());
       const nextDelay = Math.max(baseDelay, backoffRemaining);
       this.scheduleNextPoll(nextDelay);
     }, delayMs);
+  }
+
+  private handleRetroArchUnlock(achievementId: number): void {
+    if (this.forceDemoMode || !this.cachedCreds || !this.liveActiveGame) return;
+    const gameId = this.liveActiveGame.gameId;
+    const progress = this.cachedGameProgress?.gameId === gameId ? this.cachedGameProgress.data : null;
+
+    if (progress?.achievements) {
+      const ach = Object.values(progress.achievements).find((item) => Number(item.id) === achievementId);
+      if (ach && this.db.isGameSeeded(gameId)) {
+        const seenSet = this.db.getSeenAchievements(gameId);
+        if (!seenSet.has(achievementId)) {
+          this.db.markAchievementSeen(gameId, achievementId);
+          const points = Number(ach.points ?? 0);
+          const tierInfo = getTrophyTierInfo(points);
+          const badgeUrl = ach.badgeName
+            ? `${RA_MEDIA_BASE}/Badge/${ach.badgeName}.png`
+            : DEMO_SNES_COVER;
+          this.onEventEmit({
+            id: `unlock-ra-${gameId}-${achievementId}-${Date.now()}`,
+            kind: 'unlock',
+            title: ach.title,
+            description: ach.description || 'Conquista desbloqueada!',
+            points,
+            tier: tierInfo.tier,
+            badgeUrl,
+          });
+        }
+      }
+    }
+
+    if (!this.syncInFlight) {
+      void this.syncLiveAccount();
+    }
   }
 
   private async syncLiveAccount(): Promise<void> {

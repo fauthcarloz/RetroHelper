@@ -1,6 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import type { AccountStatus, SoundSlot, SoundState } from '../shared/types';
-import { playSoundDataUrl } from '../services/soundPlayer';
+import type { AccountStatus, SoundState } from '../shared/types';
 
 interface AccountSetupFormProps {
   account: AccountStatus;
@@ -308,75 +307,29 @@ export function AccountSetupForm({
           </div>
 
           {soundState?.settings.enabled && (
-            <div className="space-y-2">
-              <div className="space-y-1">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span style={{ color: 'var(--ink-2)' }}>Volume</span>
-                  <span className="mono" style={{ color: 'var(--ink-2)' }}>
-                    {Math.round((soundState.settings.volume ?? 0.7) * 100)}%
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  step={5}
-                  aria-label="Volume dos sons"
-                  value={Math.round((soundState.settings.volume ?? 0.7) * 100)}
-                  onChange={async (e) => {
-                    if (!window.retroHelper?.setSoundVolume) return;
-                    const next = await window.retroHelper.setSoundVolume(
-                      Number(e.target.value) / 100
-                    );
-                    onSoundStateChange(next);
-                  }}
-                  className="w-full accent-[var(--accent)] cursor-pointer h-1.5"
-                />
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[11px]">
+                <span style={{ color: 'var(--ink-2)' }}>Volume</span>
+                <span className="mono" style={{ color: 'var(--ink-2)' }}>
+                  {Math.round((soundState.settings.volume ?? 0.7) * 100)}%
+                </span>
               </div>
-
-              {(
-                [
-                  { slot: 'unlockCommon', label: 'Conquistas (padrão)' },
-                  { slot: 'unlockDiamond', label: 'Diamante (Xbox)' },
-                  { slot: 'missable', label: 'Perdível na área' },
-                ] as Array<{ slot: SoundSlot; label: string }>
-              ).map(({ slot, label }) => {
-                const fileName = soundState.settings.fileNames[slot];
-                const hasData = Boolean(soundState.dataUrls[slot]);
-                return (
-                  <div
-                    key={slot}
-                    className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg"
-                    style={{ background: 'var(--row)' }}
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="text-[11px] font-medium truncate">{label}</div>
-                      <div
-                        className="text-[10px] truncate"
-                        style={{ color: fileName ? 'var(--ink-2)' : 'var(--ink-3)' }}
-                        title={fileName ?? undefined}
-                      >
-                        {fileName ?? 'Nenhum áudio'}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-1 shrink-0">
-                      {hasData && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            playSoundDataUrl(soundState.dataUrls[slot], soundState.settings.volume)
-                          }
-                          aria-label={`Testar ${label}`}
-                          title="Testar áudio"
-                          className="rh-btn-icon text-[10px]"
-                        >
-                          ▶
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={5}
+                aria-label="Volume dos sons"
+                value={Math.round((soundState.settings.volume ?? 0.7) * 100)}
+                onChange={async (e) => {
+                  if (!window.retroHelper?.setSoundVolume) return;
+                  const next = await window.retroHelper.setSoundVolume(
+                    Number(e.target.value) / 100
+                  );
+                  onSoundStateChange(next);
+                }}
+                className="w-full accent-[var(--accent)] cursor-pointer h-1.5"
+              />
             </div>
           )}
         </div>
