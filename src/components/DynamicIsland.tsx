@@ -747,7 +747,39 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
             {/* Espaço reservado: a marca flutuante fica por cima daqui */}
             <div className="min-w-[96px] h-[22px] justify-self-center" aria-hidden="true" />
 
-            <div className="flex items-center gap-1.5 shrink-0 justify-self-end" data-no-drag="true">
+            <div className="flex items-center gap-1 shrink-0 justify-self-end" data-no-drag="true">
+              {snapshot.account.connected && snapshot.account.mode === 'live' && (
+                <button
+                  type="button"
+                  onClick={() => void handleSyncNow()}
+                  disabled={syncing}
+                  aria-label="Atualizar dados do RetroAchievements"
+                  title="Atualizar agora"
+                  className="w-7 h-7 rounded-lg flex items-center justify-center cursor-pointer transition-opacity hover:opacity-80 disabled:opacity-50"
+                  style={{
+                    background: 'transparent',
+                    color: syncing ? 'var(--accent)' : 'var(--ink-2)',
+                  }}
+                >
+                  <svg
+                    width={14}
+                    height={14}
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={2}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className={syncing ? 'animate-spin' : ''}
+                    aria-hidden="true"
+                  >
+                    <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                    <path d="M3 3v5h5" />
+                    <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+                    <path d="M16 16h5v5" />
+                  </svg>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setSettingsOpen((prev) => !prev)}
@@ -1022,7 +1054,6 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
                     syncing={syncing}
                     news={snapshot.news}
                     highlightedIds={highlightedNewsIds}
-                    onSyncNow={() => void handleSyncNow()}
                   />
                 )}
               </div>

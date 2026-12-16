@@ -15,11 +15,13 @@ interface InGameViewProps {
 export function InGameView({ game }: InGameViewProps) {
   const [search, setSearch] = useState('');
   const [filterMode, setFilterMode] = useState<AchievementFilter>('all');
+  const [rpExpanded, setRpExpanded] = useState(false);
   const [pendingOpen, setPendingOpen] = usePersistedOpen('rh.sec.ingame.pending', true);
 
   useEffect(() => {
     setSearch('');
     setFilterMode('all');
+    setRpExpanded(false);
   }, [game.gameId]);
 
   const areaCount = game.areaMissablesCount ?? 0;
@@ -93,9 +95,18 @@ export function InGameView({ game }: InGameViewProps) {
                 {game.consoleName} · {game.isRemoteSession ? 'Remoto' : 'HC'}
               </span>
             </div>
-            <p className="text-[11px] truncate" style={{ color: 'var(--ink-2)' }}>
+            <button
+              type="button"
+              onClick={() => setRpExpanded((prev) => !prev)}
+              aria-expanded={rpExpanded}
+              title={rpExpanded ? 'Recolher Rich Presence' : 'Expandir Rich Presence completo'}
+              className={`block w-full text-left text-[11px] cursor-pointer hover:opacity-90 ${
+                rpExpanded ? 'whitespace-normal break-words leading-snug' : 'truncate'
+              }`}
+              style={{ color: 'var(--ink-2)' }}
+            >
               {game.richPresence} · <span className="mono">{game.sessionMinutes}m</span>
-            </p>
+            </button>
           </div>
         </div>
       </div>

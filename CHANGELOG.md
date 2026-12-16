@@ -2,6 +2,13 @@
 
 Todas as mudanças relevantes do **RetroHelper** são documentadas neste arquivo, seguindo o padrão [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
+## [0.2.5] - 2026-12-16
+
+### Alterado
+- **Sync manual global no cabeçalho:** botão de atualização movido da seção *Notícias oficiais* (`NewsTab`) para o cabeçalho principal ao lado da engrenagem, atualizando dados em qualquer aba.
+- **Rich Presence expansível na `InGameView`:** clicar na linha de Rich Presence alterna entre 1 linha (`truncate`) e texto completo quebrado em linhas.
+- **Roadmap:** removida a proposta de notificação de atualização via GitHub Releases.
+
 ## [0.2.4] - 2026-12-15
 
 ### Adicionado
