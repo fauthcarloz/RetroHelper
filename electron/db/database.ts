@@ -15,6 +15,8 @@ function normalizeUserScope(username?: string | null): string {
 export class LocalDatabase {
   private db: DatabaseSync;
   private activeUser: string = DEFAULT_SCOPE;
+  private pinsVersion = 0;
+  private sessionsVersion = 0;
 
   constructor(customFilePath?: string) {
     const dbPath =
@@ -221,6 +223,7 @@ export class LocalDatabase {
       }
 
       this.db.exec('COMMIT');
+      this.pinsVersion += 1;
     } catch (err) {
       this.db.exec('ROLLBACK');
       throw err;
@@ -229,12 +232,22 @@ export class LocalDatabase {
 
   public setActiveUser(username: string | null): void {
     const trimmed = (username ?? '').trim().toLowerCase();
+    this.pinsVersion += 1;
+    this.sessionsVersion += 1;
     if (!trimmed) {
       this.activeUser = ANONYMOUS_SCOPE;
       return;
     }
     this.activeUser = trimmed;
     this.claimUnassignedData(trimmed);
+  }
+
+  public getPinsVersion(): number {
+    return this.pinsVersion;
+  }
+
+  public getSessionsVersion(): number {
+    return this.sessionsVersion;
   }
 
   public getActiveUser(): string {
@@ -284,6 +297,7 @@ export class LocalDatabase {
         .run(targetUsername, DEFAULT_SCOPE);
 
       this.db.exec('COMMIT');
+      this.pinsVersion += 1;
     } catch (err) {
       this.db.exec('ROLLBACK');
       throw err;
@@ -380,6 +394,7 @@ export class LocalDatabase {
         stmt.run(scope, id, now);
       }
       this.db.exec('COMMIT');
+      this.pinsVersion += 1;
     } catch (err) {
       this.db.exec('ROLLBACK');
       throw err;
@@ -417,6 +432,7 @@ export class LocalDatabase {
         )
         .run(scope, gameId, Date.now());
     }
+    this.pinsVersion += 1;
     return this.getPinnedGameIds(username);
   }
 
@@ -438,6 +454,7 @@ export class LocalDatabase {
         }
       }
       this.db.exec('COMMIT');
+      this.pinsVersion += 1;
     } catch (err) {
       this.db.exec('ROLLBACK');
       throw err;
@@ -506,6 +523,7 @@ export class LocalDatabase {
       input.startedAt,
       input.startedAt
     );
+    this.sessionsVersion += 1;
     return Number(res.lastInsertRowid);
   }
 
@@ -526,6 +544,7 @@ export class LocalDatabase {
       Math.max(0, Math.round(achievementsEarned)),
       sessionId
     );
+    this.sessionsVersion += 1;
   }
 
   public getPlaytimeStats(recentLimit = 6, username?: string | null): PlaytimeStats {

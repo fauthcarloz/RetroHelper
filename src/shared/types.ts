@@ -184,6 +184,19 @@ export interface AppSettings {
   displayId: number | null;
 }
 
+export type SoundSlot = 'unlockCommon' | 'unlockDiamond' | 'missable';
+
+export interface SoundSettings {
+  enabled: boolean;
+  volume: number;
+  fileNames: Record<SoundSlot, string | null>;
+}
+
+export interface SoundState {
+  settings: SoundSettings;
+  dataUrls: Partial<Record<SoundSlot, string>>;
+}
+
 export interface RetroHelperSnapshot {
   account: AccountStatus;
   settings: AppSettings;
@@ -234,6 +247,11 @@ export interface RetroHelperBridge {
   updateOpacity: (opacity: number) => Promise<RetroHelperSnapshot>;
   getOpenAtLogin: () => Promise<boolean>;
   setOpenAtLogin: (enabled: boolean) => Promise<boolean>;
+  getSoundState: () => Promise<SoundState>;
+  pickSoundFile: (slot: SoundSlot) => Promise<SoundState>;
+  clearSoundFile: (slot: SoundSlot) => Promise<SoundState>;
+  setSoundEnabled: (enabled: boolean) => Promise<SoundState>;
+  setSoundVolume: (volume: number) => Promise<SoundState>;
   getGameSynopsis: (title: string, consoleName?: string) => Promise<string | null>;
   launchExeGenerator: () => Promise<ExeGeneratorResult>;
   setDemoScenario: (scenario: DemoScenarioKey) => Promise<RetroHelperSnapshot>;
@@ -244,7 +262,7 @@ export interface RetroHelperBridge {
   setOverlayInteractive: (interactive: boolean) => void;
   focusOverlay: () => void;
   blurOverlay: () => void;
-  startWindowDrag: (pointerOffsetFromIslandCenterX: number, currentIslandWidth: number) => void;
+  startWindowDrag: (pointerOffsetFromIslandCenterX: number) => void;
   endWindowDrag: () => void;
   openExternalUrl: (url: string) => void;
   onSnapshot: (callback: (snapshot: RetroHelperSnapshot) => void) => () => void;

@@ -18,6 +18,7 @@ import {
 import { LocalDatabase } from './db/database';
 import { EmulatorWatcher } from './services/emulatorWatcher';
 import { RetroHelperCoordinator } from './services/raService';
+import { SoundStore } from './services/soundStore';
 import { ensureRhTrayIconFiles } from './trayIcon';
 import { isAllowedExternalRaUrl, isAllowedOfficialNewsUrl } from './security/urlSafety';
 import type {
@@ -27,6 +28,7 @@ import type {
   ExeGeneratorResult,
   IslandEventPayload,
   IslandPlacement,
+  SoundSlot,
 } from '../src/shared/types';
 
 const isSmokeTest = process.argv.includes('--smoke-test');
@@ -47,8 +49,17 @@ let trayIcons: { icoPath: string } | null = null;
 let db: LocalDatabase | null = null;
 let emulatorWatcher: EmulatorWatcher | null = null;
 let coordinator: RetroHelperCoordinator | null = null;
+let soundStore: SoundStore | null = null;
 
 const synopsisCache = new Map<string, string | null>();
+
+function setSynopsisCache(key: string, value: string | null): void {
+  if (synopsisCache.size >= 200 && !synopsisCache.has(key)) {
+    const oldestKey = synopsisCache.keys().next().value;
+    if (oldestKey !== undefined) synopsisCache.delete(oldestKey);
+  }
+  synopsisCache.set(key, value);
+}
 
 let dragTimer: NodeJS.Timeout | null = null;
 let activeDragState: {
@@ -170,21 +181,13 @@ async function getGameSynopsisFromWiki(title: string, consoleName?: string): Pro
     for (const candidate of candidates) {
       const extract = await fetchWikiExtract(lang, candidate);
       if (extract) {
-        if (synopsisCache.size >= 200) {
-          const oldestKey = synopsisCache.keys().next().value;
-          if (oldestKey !== undefined) synopsisCache.delete(oldestKey);
-        }
-        synopsisCache.set(cacheKey, extract);
+        setSynopsisCache(cacheKey, extract);
         return extract;
       }
     }
   }
 
-  if (synopsisCache.size >= 200) {
-    const oldestKey = synopsisCache.keys().next().value;
-    if (oldestKey !== undefined) synopsisCache.delete(oldestKey);
-  }
-  synopsisCache.set(cacheKey, null);
+  setSynopsisCache(cacheKey, null);
   return null;
 }
 
@@ -655,6 +658,35 @@ function registerIpcHandlers(): void {
     return setOpenAtLoginEnabled(Boolean(enabled));
   });
 
+  ipcMain.handle('rh:get-sound-state', () => {
+    return soundStore!.getState();
+  });
+
+  ipcMain.handle('rh:pick-sound-file', async (_event, slot: SoundSlot) => {
+    if (!overlayWindow || overlayWindow.isDestroyed()) return soundStore!.getState();
+    const result = await dialog.showOpenDialog(overlayWindow, {
+      title: 'Escolher arquivo de áudio',
+      properties: ['openFile'],
+      filters: [{ name: 'Áudios', extensions: ['mp3', 'wav', 'ogg', 'm4a', 'flac'] }],
+    });
+    if (result.canceled || result.filePaths.length === 0) {
+      return soundStore!.getState();
+    }
+    return soundStore!.setFileFromPath(slot, result.filePaths[0]);
+  });
+
+  ipcMain.handle('rh:clear-sound-file', (_event, slot: SoundSlot) => {
+    return soundStore!.clearFile(slot);
+  });
+
+  ipcMain.handle('rh:set-sound-enabled', (_event, enabled: boolean) => {
+    return soundStore!.setEnabled(Boolean(enabled));
+  });
+
+  ipcMain.handle('rh:set-sound-volume', (_event, volume: number) => {
+    return soundStore!.setVolume(Number(volume));
+  });
+
   ipcMain.handle('rh:get-game-synopsis', async (_event, title: string, consoleName?: string) => {
     return getGameSynopsisFromWiki(String(title ?? ''), consoleName ? String(consoleName) : undefined);
   });
@@ -807,6 +839,7 @@ if (canBootApp) {
       });
 
       await coordinator.init();
+      soundStore = new SoundStore(db);
 
       // Perform an immediate process check before opening the window so desktop idle vs game state is accurate right away
       const initialEmulator = await emulatorWatcher.scanOnce();

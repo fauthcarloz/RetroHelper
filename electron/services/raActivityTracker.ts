@@ -722,10 +722,12 @@ export class RaActivityTracker {
           this.onEventEmit({
             id: `radar-off-${gameId}-${Date.now()}`,
             kind: 'radar_unavailable',
-            title: 'Radar de área indisponível',
-            description: `${missablesRemaining} ${
-              missablesRemaining === 1 ? 'perdível restante' : 'perdíveis restantes'
-            } — acompanhe manualmente.`,
+            title: 'Aviso por área indisponível',
+            description: `Fique de olho ${
+              missablesRemaining === 1
+                ? 'na 1 perdível restante'
+                : `nas ${missablesRemaining} perdíveis restantes`
+            }.`,
             points: missablesRemaining,
             tier: 'diamond',
             badgeUrl: gameProgress.imageIcon

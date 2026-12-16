@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import type { AccountStatus } from '../shared/types';
+import type { AccountStatus, SoundSlot, SoundState } from '../shared/types';
+import { playSoundDataUrl } from '../services/soundPlayer';
 
 interface AccountSetupFormProps {
   account: AccountStatus;
@@ -7,6 +8,8 @@ interface AccountSetupFormProps {
   onConnect: (username: string, webApiKey: string) => Promise<{ ok: boolean; error?: string }>;
   onDisconnect: () => Promise<void>;
   onOpacityChange: (opacity: number) => Promise<void>;
+  soundState: SoundState | null;
+  onSoundStateChange: (next: SoundState) => void;
   onCloseSettings: () => void;
 }
 
@@ -16,6 +19,8 @@ export function AccountSetupForm({
   onConnect,
   onDisconnect,
   onOpacityChange,
+  soundState,
+  onSoundStateChange,
   onCloseSettings,
 }: AccountSetupFormProps) {
   const formTitleId = useId();
@@ -152,9 +157,6 @@ export function AccountSetupForm({
         <h1 className="text-[13px] font-semibold tracking-tight leading-tight" style={{ color: 'var(--ink)' }}>
           Configurações
         </h1>
-        <p className="text-[11px] leading-tight mt-0.5" style={{ color: 'var(--ink-3)' }}>
-          Aparência do overlay e conta RetroAchievements
-        </p>
       </div>
 
       {/* Seção 1: Aparência e Sistema */}
@@ -245,9 +247,6 @@ export function AccountSetupForm({
               <label htmlFor={openAtLoginId} className="font-medium block cursor-pointer">
                 Iniciar com o Windows
               </label>
-              <p className="text-[11px] leading-snug" style={{ color: 'var(--ink-3)' }}>
-                Abre automaticamente ao ligar o computador.
-              </p>
             </div>
           </div>
 
@@ -275,6 +274,138 @@ export function AccountSetupForm({
               }}
             />
           </button>
+        </div>
+
+        {/* Sons de notificação */}
+        <div className="pt-2.5 border-t space-y-2" style={{ borderColor: 'var(--line)' }}>
+          <div className="flex items-center justify-between gap-3">
+            <span className="font-medium">Sons de notificação</span>
+            <button
+              type="button"
+              role="switch"
+              aria-label="Ativar sons de notificação"
+              aria-checked={Boolean(soundState?.settings.enabled)}
+              onClick={async () => {
+                if (!window.retroHelper?.setSoundEnabled || !soundState) return;
+                const next = await window.retroHelper.setSoundEnabled(!soundState.settings.enabled);
+                onSoundStateChange(next);
+              }}
+              className="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full cursor-pointer transition-colors"
+              style={{
+                background: soundState?.settings.enabled
+                  ? 'var(--accent)'
+                  : 'rgba(255, 255, 255, 0.16)',
+              }}
+            >
+              <span
+                className="inline-block h-3.5 w-3.5 rounded-full transition-transform"
+                style={{
+                  background: soundState?.settings.enabled ? '#101816' : 'var(--ink)',
+                  transform: soundState?.settings.enabled ? 'translateX(18px)' : 'translateX(3px)',
+                }}
+              />
+            </button>
+          </div>
+
+          {soundState?.settings.enabled && (
+            <div className="space-y-2">
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span style={{ color: 'var(--ink-2)' }}>Volume</span>
+                  <span className="mono" style={{ color: 'var(--ink-2)' }}>
+                    {Math.round((soundState.settings.volume ?? 0.7) * 100)}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={5}
+                  aria-label="Volume dos sons"
+                  value={Math.round((soundState.settings.volume ?? 0.7) * 100)}
+                  onChange={async (e) => {
+                    if (!window.retroHelper?.setSoundVolume) return;
+                    const next = await window.retroHelper.setSoundVolume(
+                      Number(e.target.value) / 100
+                    );
+                    onSoundStateChange(next);
+                  }}
+                  className="w-full accent-[var(--accent)] cursor-pointer h-1.5"
+                />
+              </div>
+
+              {(
+                [
+                  { slot: 'unlockCommon', label: 'Conquistas (padrão)' },
+                  { slot: 'unlockDiamond', label: 'Diamante (Xbox)' },
+                  { slot: 'missable', label: 'Perdível na área' },
+                ] as Array<{ slot: SoundSlot; label: string }>
+              ).map(({ slot, label }) => {
+                const fileName = soundState.settings.fileNames[slot];
+                const hasData = Boolean(soundState.dataUrls[slot]);
+                return (
+                  <div
+                    key={slot}
+                    className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg"
+                    style={{ background: 'var(--row)' }}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[11px] font-medium truncate">{label}</div>
+                      <div
+                        className="text-[10px] truncate"
+                        style={{ color: fileName ? 'var(--ink-2)' : 'var(--ink-3)' }}
+                        title={fileName ?? undefined}
+                      >
+                        {fileName ?? 'Nenhum áudio'}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {hasData && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            playSoundDataUrl(soundState.dataUrls[slot], soundState.settings.volume)
+                          }
+                          aria-label={`Testar ${label}`}
+                          title="Testar áudio"
+                          className="rh-btn-icon text-[10px]"
+                        >
+                          ▶
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!window.retroHelper?.pickSoundFile) return;
+                          const next = await window.retroHelper.pickSoundFile(slot);
+                          onSoundStateChange(next);
+                        }}
+                        className="px-1.5 py-0.5 rounded text-[10px] font-medium cursor-pointer transition-colors"
+                        style={{ background: 'var(--row-hover)', color: 'var(--ink)' }}
+                      >
+                        {fileName ? 'Trocar' : 'Escolher'}
+                      </button>
+                      {fileName && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (!window.retroHelper?.clearSoundFile) return;
+                            const next = await window.retroHelper.clearSoundFile(slot);
+                            onSoundStateChange(next);
+                          }}
+                          aria-label={`Remover ${label}`}
+                          title="Remover áudio"
+                          className="rh-btn-icon text-[11px]"
+                        >
+                          ×
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       </section>
 

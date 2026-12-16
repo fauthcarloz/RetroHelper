@@ -221,3 +221,30 @@ test('legacy v1 schema without username column migrates seamlessly to saved ra_u
   assert.deepEqual(migrated.getPinnedGameIds(), []);
   assert.equal(migrated.getPlaytimeStats().totalMinutes, 0);
 });
+
+test('pinsVersion and sessionsVersion increment on mutations and user switches', (t) => {
+  const db = createTempDb(t);
+  const vPins0 = db.getPinsVersion();
+  const vSess0 = db.getSessionsVersion();
+
+  db.setActiveUser('Alice');
+  assert.ok(db.getPinsVersion() > vPins0);
+  assert.ok(db.getSessionsVersion() > vSess0);
+
+  const vPins1 = db.getPinsVersion();
+  db.togglePinnedGame(123);
+  assert.equal(db.getPinsVersion(), vPins1 + 1);
+
+  const vSess1 = db.getSessionsVersion();
+  const sid = db.createPlaySession({
+    gameId: 123,
+    gameTitle: 'Test',
+    consoleName: 'SNES',
+    source: 'local',
+    startedAt: Date.now() - 180_000,
+  });
+  assert.equal(db.getSessionsVersion(), vSess1 + 1);
+
+  db.updatePlaySession(sid, Date.now(), 3, 1);
+  assert.equal(db.getSessionsVersion(), vSess1 + 2);
+});

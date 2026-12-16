@@ -42,7 +42,7 @@ import {
   DEMO_SNES_COVER,
   RA_MEDIA_BASE,
   RaNewsService,
-  daysSinceRaTimestamp,
+  formatLastPlayedLabel,
 } from './raNewsService';
 import { buildDemoEventPayload, buildDemoSnapshot } from './demoSnapshot';
 import { RaActivityTracker } from './raActivityTracker';
@@ -138,6 +138,8 @@ export class RetroHelperCoordinator {
     lastAchievedCount: number;
     lastAchievedHardcoreCount: number;
   } | null = null;
+  private cachedPinnedGameIds: { version: number; data: number[] } | null = null;
+  private cachedPlayStats: { version: number; data: RetroHelperSnapshot['playStats'] } | null = null;
   private syncInFlight = false;
   private consecutiveSyncFailures = 0;
   private backoffUntil = 0;
@@ -488,8 +490,16 @@ export class RetroHelperCoordinator {
     const anchorXRatio = this.getAnchorXRatio();
     const displayId = this.getDisplayId();
     const placement = this.computePlacement(dockEdge, anchorXRatio, displayId);
-    const pinnedGameIds = this.db.getPinnedGameIds();
-    const playStats = this.db.getPlaytimeStats(6);
+    const pinsVersion = this.db.getPinsVersion();
+    if (!this.cachedPinnedGameIds || this.cachedPinnedGameIds.version !== pinsVersion) {
+      this.cachedPinnedGameIds = { version: pinsVersion, data: this.db.getPinnedGameIds() };
+    }
+    const sessionsVersion = this.db.getSessionsVersion();
+    if (!this.cachedPlayStats || this.cachedPlayStats.version !== sessionsVersion) {
+      this.cachedPlayStats = { version: sessionsVersion, data: this.db.getPlaytimeStats(6) };
+    }
+    const pinnedGameIds = this.cachedPinnedGameIds.data;
+    const playStats = this.cachedPlayStats.data;
 
     if (!creds || this.forceDemoMode) {
       return buildDemoSnapshot({
@@ -790,13 +800,7 @@ export class RetroHelperCoordinator {
 
         const masteryPct = Math.round((earnedHardcore / totalAchievements) * 100);
         const remainingCount = totalAchievements - earnedHardcore;
-        const daysIdle = daysSinceRaTimestamp(item.mostRecentAwardedDate ?? undefined);
-        const lastPlayedLabel =
-          daysIdle === 0
-            ? 'Jogado hoje'
-            : daysIdle === 1
-              ? 'Jogado ontem'
-              : `há ${daysIdle}d`;
+        const lastPlayedLabel = formatLastPlayedLabel(item.mostRecentAwardedDate ?? undefined);
 
         allIncomplete.push({
           gameId,

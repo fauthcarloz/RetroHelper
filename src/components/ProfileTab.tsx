@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { RetroHelperSnapshot } from '../shared/types';
 import { getProgressTrophyTierInfo } from '../shared/trophy';
-import { FALLBACK_BADGE_SVG, GameIcon } from './GameIcon';
+import { BadgeImage, GameIcon } from './GameIcon';
 import { TrophyIcon } from './TrophyIcon';
 import {
   ChevronIcon,
@@ -134,7 +134,8 @@ export function ProfileTab({
       .sort((a, b) => {
         const aPinned = pinnedSet.has(a.gameId) ? 1 : 0;
         const bPinned = pinnedSet.has(b.gameId) ? 1 : 0;
-        return bPinned - aPinned;
+        if (aPinned !== bPinned) return bPinned - aPinned;
+        return a.title.localeCompare(b.title, 'pt-BR', { sensitivity: 'base' });
       });
   }, [snapshot.incompleteGames, snapshot.lastGame, incConsole, incSearch, pinnedSet]);
 
@@ -168,16 +169,10 @@ export function ProfileTab({
                   background: 'linear-gradient(145deg, rgba(255,255,255,0.22), rgba(255,255,255,0.05))',
                 }}
               >
-                <img
+                <BadgeImage
                   src={snapshot.profile.avatarUrl}
                   alt={snapshot.profile.username}
-                  width={42}
-                  height={42}
-                  onError={(e) => {
-                    if (e.currentTarget.src !== FALLBACK_BADGE_SVG) {
-                      e.currentTarget.src = FALLBACK_BADGE_SVG;
-                    }
-                  }}
+                  size={42}
                   className="w-[42px] h-[42px] rounded-md object-cover block"
                 />
               </div>
@@ -309,24 +304,11 @@ export function ProfileTab({
                             }
                             className="rh-badge-item group/badge relative overflow-hidden rounded-lg flex flex-col items-center justify-center p-1.5 cursor-pointer hover:bg-white/[0.08] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.22)]"
                           >
-                            {aw.iconUrl && (
-                              <div
-                                aria-hidden="true"
-                                className="absolute inset-0 bg-cover bg-center blur-md scale-125 opacity-0 group-hover/badge:opacity-55 transition-opacity duration-200 pointer-events-none"
-                                style={{ backgroundImage: `url("${aw.iconUrl}")` }}
-                              />
-                            )}
                             <div className="relative">
-                              <img
+                              <BadgeImage
                                 src={aw.iconUrl}
                                 alt={tooltipLabel}
-                                width={40}
-                                height={40}
-                                onError={(e) => {
-                                  if (e.currentTarget.src !== FALLBACK_BADGE_SVG) {
-                                    e.currentTarget.src = FALLBACK_BADGE_SVG;
-                                  }
-                                }}
+                                size={40}
                                 className={`rh-badge-icon relative w-10 h-10 rounded-md object-cover ${
                                   isSoftcoreAward
                                     ? 'ring-1 ring-slate-300/45'
@@ -569,16 +551,10 @@ export function ProfileTab({
                     className="relative w-full flex items-center gap-2 px-1.5 py-2 text-left cursor-pointer"
                   >
                     <ChevronIcon open={isItemOpen} />
-                    <img
+                    <BadgeImage
                       src={ach.badgeUrl}
                       alt={ach.title}
-                      width={30}
-                      height={30}
-                      onError={(e) => {
-                        if (e.currentTarget.src !== FALLBACK_BADGE_SVG) {
-                          e.currentTarget.src = FALLBACK_BADGE_SVG;
-                        }
-                      }}
+                      size={30}
                       className="relative w-[30px] h-[30px] rounded-md object-cover shrink-0"
                     />
                     <div className="relative min-w-0 flex-1">
@@ -616,8 +592,7 @@ export function ProfileTab({
                             type="button"
                             onClick={() => window.retroHelper?.openExternalUrl(ach.url!)}
                             aria-label="Ver conquista completa no RetroAchievements"
-                            className="shrink-0 w-5 h-5 rounded flex items-center justify-center text-[11px] font-medium cursor-pointer hover:opacity-80"
-                            style={{ color: 'var(--accent)' }}
+                            className="rh-btn-icon is-active shrink-0 text-[11px] font-medium"
                           >
                             <span aria-hidden="true">↗</span>
                           </button>

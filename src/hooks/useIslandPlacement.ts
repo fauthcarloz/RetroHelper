@@ -7,7 +7,6 @@ interface PointerDownState {
   startX: number;
   startY: number;
   pointerOffsetX: number;
-  islandWidth: number;
 }
 
 /**
@@ -62,7 +61,6 @@ export function useIslandPlacement(
         startX: e.screenX,
         startY: e.screenY,
         pointerOffsetX,
-        islandWidth: rect.width,
       };
 
       try {
@@ -84,7 +82,7 @@ export function useIslandPlacement(
         draggingRef.current = true;
         suppressClickRef.current = true;
         setIsDragging(true);
-        window.retroHelper?.startWindowDrag(down.pointerOffsetX, down.islandWidth);
+        window.retroHelper?.startWindowDrag(down.pointerOffsetX);
       }
     }
   }, []);

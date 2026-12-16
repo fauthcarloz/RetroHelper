@@ -8,6 +8,8 @@ import type {
   IslandPlacement,
   RetroHelperBridge,
   RetroHelperSnapshot,
+  SoundSlot,
+  SoundState,
 } from '../src/shared/types';
 
 const bridge: RetroHelperBridge = {
@@ -27,6 +29,15 @@ const bridge: RetroHelperBridge = {
   getOpenAtLogin: () => ipcRenderer.invoke('rh:get-open-at-login') as Promise<boolean>,
   setOpenAtLogin: (enabled: boolean) =>
     ipcRenderer.invoke('rh:set-open-at-login', Boolean(enabled)) as Promise<boolean>,
+  getSoundState: () => ipcRenderer.invoke('rh:get-sound-state') as Promise<SoundState>,
+  pickSoundFile: (slot: SoundSlot) =>
+    ipcRenderer.invoke('rh:pick-sound-file', slot) as Promise<SoundState>,
+  clearSoundFile: (slot: SoundSlot) =>
+    ipcRenderer.invoke('rh:clear-sound-file', slot) as Promise<SoundState>,
+  setSoundEnabled: (enabled: boolean) =>
+    ipcRenderer.invoke('rh:set-sound-enabled', Boolean(enabled)) as Promise<SoundState>,
+  setSoundVolume: (volume: number) =>
+    ipcRenderer.invoke('rh:set-sound-volume', Number(volume)) as Promise<SoundState>,
   getGameSynopsis: (title: string, consoleName?: string) =>
     ipcRenderer.invoke('rh:get-game-synopsis', title, consoleName) as Promise<string | null>,
   launchExeGenerator: () =>
@@ -47,12 +58,8 @@ const bridge: RetroHelperBridge = {
   blurOverlay: () => {
     ipcRenderer.send('rh:blur-overlay');
   },
-  startWindowDrag: (pointerOffsetFromIslandCenterX: number, currentIslandWidth: number) => {
-    ipcRenderer.send(
-      'rh:drag-start',
-      Number(pointerOffsetFromIslandCenterX) || 0,
-      Number(currentIslandWidth) || 42
-    );
+  startWindowDrag: (pointerOffsetFromIslandCenterX: number) => {
+    ipcRenderer.send('rh:drag-start', Number(pointerOffsetFromIslandCenterX) || 0);
   },
   endWindowDrag: () => {
     ipcRenderer.send('rh:drag-end');

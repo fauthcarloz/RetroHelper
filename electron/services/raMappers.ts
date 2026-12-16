@@ -13,6 +13,7 @@ import {
   DEMO_SNES_COVER,
   RA_MEDIA_BASE,
   daysSinceRaTimestamp,
+  formatLastPlayedLabel,
   parseRaTimestamp,
 } from './raNewsService';
 
@@ -184,13 +185,7 @@ export function extractIncompleteGames(
 
     const masteryPct = Math.round((earnedHardcore / totalAchievements) * 100);
     const remainingCount = totalAchievements - earnedHardcore;
-    const daysIdle = daysSinceRaTimestamp(recent.lastPlayed);
-    const lastPlayedLabel =
-      daysIdle === 0
-        ? 'Jogado hoje'
-        : daysIdle === 1
-          ? 'Jogado ontem'
-          : `há ${daysIdle}d`;
+    const lastPlayedLabel = formatLastPlayedLabel(recent.lastPlayed);
 
     list.push({
       gameId: Number(recent.gameId),
@@ -224,13 +219,7 @@ export function extractLastPlayedGame(
 
   const rawIcon = recent?.imageIcon || summary.lastGame?.imageIcon;
   const coverUrl = rawIcon ? `${RA_MEDIA_BASE}${rawIcon}` : DEMO_SNES_COVER;
-  const daysIdle = daysSinceRaTimestamp(recent?.lastPlayed);
-  const lastPlayedLabel =
-    daysIdle === 0
-      ? 'Jogado hoje'
-      : daysIdle === 1
-        ? 'Jogado ontem'
-        : `Última sessão há ${daysIdle} dias`;
+  const lastPlayedLabel = formatLastPlayedLabel(recent?.lastPlayed, true);
 
   return {
     gameId,

@@ -1,20 +1,18 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type {
-  RetroHelperSnapshot,
-  TrophyTier,
-} from '../shared/types';
+import type { RetroHelperSnapshot, SoundState } from '../shared/types';
+import { playEventSound } from '../services/soundPlayer';
 import { getTrophyTierInfo } from '../shared/trophy';
 import { getConsoleTheme } from '../shared/consoleTheme';
 import { RhWordmark } from './RhLogo';
-import { FALLBACK_BADGE_SVG, GameIcon } from './GameIcon';
+import { BadgeImage } from './GameIcon';
 import {
-  IconSpinBox,
   MissableAlertIcon,
   MonitorTipIcon,
   RadarOffIcon,
   TrophyIcon,
 } from './TrophyIcon';
-import { MarqueeText } from './MarqueeText';
+import { CollapsedCapsule } from './CollapsedCapsule';
+import { IslandHeader } from './IslandHeader';
 import { AccountSetupForm } from './AccountSetupForm';
 import { InGameView } from './InGameView';
 import { ProfileTab } from './ProfileTab';
@@ -31,13 +29,6 @@ interface DynamicIslandProps {
 type IdleTab = 'perfil' | 'favoritos' | 'novidades';
 
 const PINNED_STORAGE_KEY = 'retrohelper_pinned_games';
-
-function getProgressTrophyTier(pct: number): TrophyTier {
-  if (pct <= 25) return 'bronze';
-  if (pct <= 50) return 'silver';
-  if (pct <= 75) return 'gold';
-  return 'diamond';
-}
 
 function loadPinnedGames(): number[] {
   try {
@@ -60,11 +51,24 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
   const [syncing, setSyncing] = useState(false);
   const [idleHovered, setIdleHovered] = useState(false);
   const [highlightedNewsIds, setHighlightedNewsIds] = useState<Set<string>>(() => new Set());
+  const [soundState, setSoundState] = useState<SoundState | null>(null);
 
   const islandRef = useRef<HTMLDivElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const scrollAreaRef = useRef<HTMLDivElement | null>(null);
   const expandedRef = useRef(false);
+  const soundStateRef = useRef<SoundState | null>(null);
+  soundStateRef.current = soundState;
+
+  useEffect(() => {
+    let active = true;
+    void window.retroHelper?.getSoundState?.().then((state) => {
+      if (active && state) setSoundState(state);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const {
     activeEvent,
@@ -73,7 +77,11 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
     capsuleSpinState,
     enqueueEvent,
     resetActiveEvent,
-  } = useIslandEventQueue(expandedRef);
+    pauseEventTimer,
+    resumeEventTimer,
+  } = useIslandEventQueue(expandedRef, (event) => {
+    playEventSound(event, soundStateRef.current);
+  });
 
   const {
     livePlacement,
@@ -119,6 +127,15 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
   const pinnedSet = useMemo(
     () => new Set(snapshot.pinnedGameIds ?? []),
     [snapshot.pinnedGameIds]
+  );
+
+  const handleHoverChange = useCallback(
+    (isHovered: boolean) => {
+      hoveredRef.current = isHovered;
+      setIdleHovered(isHovered);
+      syncWindowInteractivity(isHovered);
+    },
+    [hoveredRef, syncWindowInteractivity]
   );
 
   const collapseIsland = useCallback(() => {
@@ -394,16 +411,8 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
             top: dockEdge === 'top' ? 0 : undefined,
             bottom: dockEdge === 'bottom' ? 0 : undefined,
           }}
-          onMouseEnter={() => {
-            hoveredRef.current = true;
-            setIdleHovered(true);
-            syncWindowInteractivity(true);
-          }}
-          onMouseLeave={() => {
-            hoveredRef.current = false;
-            setIdleHovered(false);
-            syncWindowInteractivity(false);
-          }}
+          onMouseEnter={() => handleHoverChange(true)}
+          onMouseLeave={() => handleHoverChange(false)}
           onPointerDown={handleDragPointerDown}
           onPointerMove={handleDragPointerMove}
           onPointerUp={finishDragGesture}
@@ -432,22 +441,10 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
           } as React.CSSProperties
         }
         onMouseEnter={
-          expanded || hasCapsuleWideContent
-            ? () => {
-                hoveredRef.current = true;
-                setIdleHovered(true);
-                syncWindowInteractivity(true);
-              }
-            : undefined
+          expanded || hasCapsuleWideContent ? () => handleHoverChange(true) : undefined
         }
         onMouseLeave={
-          expanded || hasCapsuleWideContent
-            ? () => {
-                hoveredRef.current = false;
-                setIdleHovered(false);
-                syncWindowInteractivity(false);
-              }
-            : undefined
+          expanded || hasCapsuleWideContent ? () => handleHoverChange(false) : undefined
         }
       >
         {/* MARCA: RH se expande em RetroHelper nas Configurações. Sempre no centro da ilha. */}
@@ -463,231 +460,30 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
         </button>
 
         {/* LAYER 1: COLLAPSED CAPSULE OR VERTICAL-ONLY EVENT */}
-        <button
-          type="button"
-          aria-expanded={expanded}
-          aria-hidden={expanded}
-          tabIndex={expanded ? -1 : 0}
-          aria-label="Abrir RetroHelper"
+        <CollapsedCapsule
+          expanded={expanded}
+          isDragging={isDragging}
+          hasCapsuleWideContent={hasCapsuleWideContent}
+          isPlaying={isPlaying}
+          game={game}
+          localPreview={localPreview}
+          activeEvent={activeEvent}
+          activeTierInfo={activeTierInfo}
+          eventGlowColor={eventGlowColor}
+          eventIconSwapped={eventIconSwapped}
+          eventBeat={eventBeat}
+          useSharedRhMorph={useSharedRhMorph}
+          capsuleSpinState={capsuleSpinState}
+          hasUnreadGlow={hasUnreadGlow}
           onPointerDown={handleDragPointerDown}
           onPointerMove={handleDragPointerMove}
           onPointerUp={finishDragGesture}
           onPointerCancel={finishDragGesture}
           onLostPointerCapture={finishDragGesture}
-          onClick={handleOpenIsland}
-          className={`island-capsule-layer w-full flex items-center text-xs text-left select-none ${
-            isDragging ? 'cursor-grabbing' : 'cursor-pointer'
-          } ${
-            !hasCapsuleWideContent
-              ? 'justify-center px-0'
-              : 'justify-between px-3 gap-2.5'
-          }`}
-        >
-          {activeEvent ? (
-            <div
-              className="relative w-full flex items-center gap-2.5 min-w-0"
-              role="status"
-              aria-live="polite"
-            >
-              {(activeEvent.kind === 'radar_unavailable' || activeEvent.kind === 'borderless_tip') &&
-                activeEvent.badgeUrl && (
-                  <div
-                    aria-hidden="true"
-                    className="absolute -inset-x-4 -inset-y-3 bg-cover bg-center blur-xl opacity-45 scale-125 pointer-events-none"
-                    style={{
-                      backgroundImage: `url("${activeEvent.badgeUrl}")`,
-                      maskImage:
-                        'linear-gradient(90deg, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.45) 55%, rgba(0,0,0,0.12) 100%)',
-                      WebkitMaskImage:
-                        'linear-gradient(90deg, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.45) 55%, rgba(0,0,0,0.12) 100%)',
-                    }}
-                  />
-                )}
-              <div className="relative shrink-0">
-                <div
-                  key={activeEvent.id}
-                  aria-hidden="true"
-                  className="rh-event-badge-glow absolute -inset-2 rounded-xl blur-md pointer-events-none"
-                  style={
-                    (activeEvent.kind === 'radar_unavailable' ||
-                      activeEvent.kind === 'borderless_tip') &&
-                    activeEvent.badgeUrl
-                      ? {
-                          backgroundImage: `url("${activeEvent.badgeUrl}")`,
-                          backgroundSize: 'cover',
-                          backgroundPosition: 'center',
-                        }
-                      : { background: eventGlowColor }
-                  }
-                />
-                <div
-                  className="relative w-[38px] h-[38px] rounded-lg overflow-hidden border"
-                  style={{
-                    borderColor:
-                      activeEvent.kind === 'missable'
-                        ? 'var(--amber-line)'
-                        : activeEvent.kind === 'radar_unavailable'
-                          ? 'rgba(125, 211, 252, 0.45)'
-                          : 'rgba(255, 255, 255, 0.28)',
-                  }}
-                >
-                  <img
-                    src={activeEvent.badgeUrl}
-                    alt=""
-                    width={38}
-                    height={38}
-                    draggable={false}
-                    onError={(e) => {
-                      if (e.currentTarget.src !== FALLBACK_BADGE_SVG) {
-                        e.currentTarget.src = FALLBACK_BADGE_SVG;
-                      }
-                    }}
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-              </div>
-
-              <div className="flex-1 min-w-0 relative h-[40px] flex items-center overflow-hidden">
-                <div
-                  className={`beat-layer ${
-                    eventBeat === 1 ? 'beat-in' : 'beat-out'
-                  } absolute inset-0 flex flex-col justify-center gap-0.5 min-w-0`}
-                >
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <IconSpinBox
-                      swapped={eventIconSwapped}
-                      altKind={activeEvent.kind}
-                      altTier={activeEvent.tier}
-                      size={15}
-                    />
-                    <span className="text-xs font-semibold truncate">
-                      {activeEvent.title}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2 text-[11px] pl-[21px]">
-                    <span
-                      className="truncate"
-                      style={{
-                        color:
-                          activeEvent.kind === 'missable'
-                            ? 'var(--amber)'
-                            : activeEvent.kind === 'radar_unavailable'
-                              ? 'var(--tier-diamond)'
-                              : activeEvent.kind === 'borderless_tip'
-                                ? 'var(--tier-silver)'
-                                : activeTierInfo?.colorVar,
-                      }}
-                    >
-                      {activeEvent.kind === 'missable'
-                        ? `Atenção: conquista perdível · ${activeEvent.points} pts`
-                        : activeEvent.kind === 'radar_unavailable'
-                          ? `Rich Presence genérico · ${activeEvent.points} ${
-                              activeEvent.points === 1 ? 'perdível' : 'perdíveis'
-                            }`
-                          : activeEvent.kind === 'borderless_tip'
-                            ? 'Dica de exibição · Alt+R'
-                            : `${activeTierInfo?.label} · ${activeEvent.points} pts`}
-                    </span>
-                    {activeEvent.kind === 'unlock' && game && game.totalAchievements > 0 && (
-                      <span
-                        className="mono text-[10px] px-1.5 py-0.2 rounded shrink-0"
-                        style={{
-                          background: 'rgba(255, 255, 255, 0.08)',
-                          color: 'var(--ink-2)',
-                        }}
-                      >
-                        {game.earnedHardcore}/{game.totalAchievements}
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                <div
-                  className={`beat-layer ${
-                    eventBeat === 2 ? 'beat-in' : 'beat-wait'
-                  } absolute inset-0 flex items-center min-w-0`}
-                >
-                  <p
-                    className="text-[11px] leading-snug line-clamp-2"
-                    style={{ color: 'var(--ink-2)' }}
-                  >
-                    {activeEvent.description}
-                  </p>
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div
-              className={`w-full flex items-center min-w-0 ${
-                isPlaying || localPreview ? 'justify-between gap-2.5' : 'justify-center'
-              }`}
-            >
-              <span
-                className={`flex items-center gap-2.5 min-w-0 ${
-                  isPlaying || localPreview ? 'flex-1' : 'justify-center'
-                }`}
-              >
-                {isPlaying && game ? (
-                  <>
-                    <GameIcon
-                      src={game.coverUrl}
-                      alt={game.title}
-                      consoleName={game.consoleName}
-                      size={20}
-                      className="rounded"
-                    />
-                    <MarqueeText text={game.title} className="font-medium" />
-                  </>
-                ) : localPreview ? (
-                  <>
-                    <IconSpinBox
-                      swapped={false}
-                      inactiveRh={false}
-                      glowRh={false}
-                      altKind="unlock"
-                      size={20}
-                    />
-                    <MarqueeText text={localPreview.gameTitle} className="font-medium" />
-                  </>
-                ) : useSharedRhMorph ? (
-                  <span className="w-5 h-5 shrink-0" aria-hidden="true" />
-                ) : (
-                  <IconSpinBox
-                    swapped={capsuleSpinState.swapped}
-                    inactiveRh={!isPlaying}
-                    glowRh={hasUnreadGlow}
-                    altKind={capsuleSpinState.kind}
-                    altTier={capsuleSpinState.tier}
-                    size={20}
-                  />
-                )}
-              </span>
-
-              {isPlaying && game ? (
-                <span
-                  className="shrink-0 inline-flex items-center gap-1 mono text-[11px] font-medium pl-1"
-                  style={{ color: 'var(--accent)' }}
-                >
-                  {game.masteryPct >= 100 ? (
-                    '100% masterizado'
-                  ) : (
-                    <>
-                      <TrophyIcon tier={getProgressTrophyTier(game.masteryPct)} size={12} />
-                      <span>{game.masteryPct}%</span>
-                    </>
-                  )}
-                </span>
-              ) : localPreview ? (
-                <span
-                  className="shrink-0 mono text-[10px] font-medium pl-1"
-                  style={{ color: 'var(--ink-3)' }}
-                >
-                  {localPreview.displayName}
-                </span>
-              ) : null}
-            </div>
-          )}
-        </button>
+          onOpenIsland={handleOpenIsland}
+          onEventMouseEnter={pauseEventTimer}
+          onEventMouseLeave={resumeEventTimer}
+        />
 
         {/* LAYER 2: EXPANDED PANEL */}
         <div
@@ -699,115 +495,25 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
           inert={!expanded}
         >
           {/* TOP HEADER */}
-          <div
+          <IslandHeader
+            dockEdge={dockEdge}
+            settingsOpen={settingsOpen}
+            isPlaying={isPlaying}
+            isDragging={isDragging}
+            game={game}
+            localPreview={localPreview}
+            connected={snapshot.account.connected}
+            syncError={snapshot.account.syncError}
+            canSyncNow={snapshot.account.connected && snapshot.account.mode === 'live'}
+            syncing={syncing}
+            onSyncNow={() => void handleSyncNow()}
+            onToggleSettings={() => setSettingsOpen((prev) => !prev)}
             onPointerDown={handleDragPointerDown}
             onPointerMove={handleDragPointerMove}
             onPointerUp={finishDragGesture}
             onPointerCancel={finishDragGesture}
             onLostPointerCapture={finishDragGesture}
-            className={`grid grid-cols-[1fr_auto_1fr] items-center gap-2 px-3.5 h-10 shrink-0 select-none ${
-              settingsOpen || isPlaying
-                ? dockEdge === 'bottom'
-                  ? 'border-t'
-                  : 'border-b'
-                : ''
-            } ${isDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
-            style={{
-              background: 'rgba(0, 0, 0, 0.16)',
-              borderColor: settingsOpen || isPlaying ? 'var(--line)' : undefined,
-            }}
-          >
-            <span
-              className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[11px] font-medium min-w-0 truncate justify-self-start"
-              style={{
-                background: isPlaying
-                  ? 'color-mix(in srgb, var(--accent) 12%, transparent)'
-                  : 'rgba(255, 255, 255, 0.06)',
-                borderColor: isPlaying
-                  ? 'color-mix(in srgb, var(--accent) 34%, transparent)'
-                  : 'rgba(255, 255, 255, 0.09)',
-                color: isPlaying ? 'var(--accent)' : 'var(--ink-2)',
-              }}
-            >
-              <span
-                className="w-1.5 h-1.5 rounded-full shrink-0"
-                style={{
-                  background: isPlaying ? 'var(--accent)' : 'rgba(255, 255, 255, 0.28)',
-                }}
-              />
-              <span className="truncate">
-                {isPlaying && game
-                  ? game.emulatorName ?? 'Em jogo'
-                  : localPreview
-                    ? `${localPreview.displayName} · Aguardando RA`
-                    : 'Offline'}
-              </span>
-            </span>
-
-            {/* Espaço reservado: a marca flutuante fica por cima daqui */}
-            <div className="min-w-[96px] h-[22px] justify-self-center" aria-hidden="true" />
-
-            <div className="flex items-center gap-1 shrink-0 justify-self-end" data-no-drag="true">
-              {snapshot.account.connected && snapshot.account.mode === 'live' && (
-                <button
-                  type="button"
-                  onClick={() => void handleSyncNow()}
-                  disabled={syncing}
-                  aria-label="Atualizar dados do RetroAchievements"
-                  title="Atualizar agora"
-                  className="w-7 h-7 rounded-lg flex items-center justify-center cursor-pointer transition-opacity hover:opacity-80 disabled:opacity-50"
-                  style={{
-                    background: 'transparent',
-                    color: syncing ? 'var(--accent)' : 'var(--ink-2)',
-                  }}
-                >
-                  <svg
-                    width={14}
-                    height={14}
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth={2}
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    className={syncing ? 'animate-spin' : ''}
-                    aria-hidden="true"
-                  >
-                    <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-                    <path d="M3 3v5h5" />
-                    <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
-                    <path d="M16 16h5v5" />
-                  </svg>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setSettingsOpen((prev) => !prev)}
-                aria-label="Configurações"
-                aria-pressed={settingsOpen}
-                className="w-7 h-7 rounded-lg flex items-center justify-center cursor-pointer transition-opacity hover:opacity-80"
-                style={{
-                  background: 'transparent',
-                  color: settingsOpen ? 'var(--accent)' : 'var(--ink-2)',
-                }}
-              >
-                <svg
-                  width={15}
-                  height={15}
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth={2}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <circle cx="12" cy="12" r="3" />
-                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
-                </svg>
-              </button>
-            </div>
-          </div>
+          />
 
           {/* HORIZONTAL TABS */}
           {!settingsOpen && !isPlaying && (
@@ -952,16 +658,9 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
                       : 'var(--line)',
               }}
             >
-              <img
+              <BadgeImage
                 src={activeEvent.badgeUrl}
-                alt=""
-                width={28}
-                height={28}
-                onError={(e) => {
-                  if (e.currentTarget.src !== FALLBACK_BADGE_SVG) {
-                    e.currentTarget.src = FALLBACK_BADGE_SVG;
-                  }
-                }}
+                size={28}
                 className="w-7 h-7 rounded-md object-cover shrink-0"
               />
               <div className="min-w-0 flex-1">
@@ -1027,6 +726,8 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
                   const next = await window.retroHelper.updateOpacity(val);
                   onRefreshSnapshot(next);
                 }}
+                soundState={soundState}
+                onSoundStateChange={setSoundState}
                 onCloseSettings={() => setSettingsOpen(false)}
               />
             ) : isPlaying && game ? (

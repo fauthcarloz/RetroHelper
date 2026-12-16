@@ -55,8 +55,10 @@ export function buildDemoEventPayload(
     return {
       id: `demo-radar-off-${Date.now()}`,
       kind: 'radar_unavailable',
-      title: 'Radar de área indisponível',
-      description: `${points} ${points === 1 ? 'perdível restante' : 'perdíveis restantes'} — acompanhe manualmente.`,
+      title: 'Aviso por área indisponível',
+      description: `Fique de olho ${
+        points === 1 ? 'na 1 perdível restante' : `nas ${points} perdíveis restantes`
+      }.`,
       points,
       tier: 'diamond',
       badgeUrl: DEMO_SOTN_COVER,

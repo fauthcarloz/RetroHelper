@@ -12,7 +12,10 @@ export interface CapsuleSpinState {
  * Gerencia a fila sequencial de eventos da Dynamic Island (toasts na cápsula
  * recolhida em dois tempos e banners compactos quando o painel está expandido).
  */
-export function useIslandEventQueue(expandedRef: MutableRefObject<boolean>) {
+export function useIslandEventQueue(
+  expandedRef: MutableRefObject<boolean>,
+  onEventStart?: (event: IslandEventPayload) => void
+) {
   const [activeEvent, setActiveEvent] = useState<IslandEventPayload | null>(null);
   const [eventIconSwapped, setEventIconSwapped] = useState(false);
   const [eventBeat, setEventBeat] = useState<1 | 2>(1);
@@ -22,15 +25,31 @@ export function useIslandEventQueue(expandedRef: MutableRefObject<boolean>) {
     tier: 'gold',
   });
 
+  const onEventStartRef = useRef(onEventStart);
+  onEventStartRef.current = onEventStart;
+
   const eventQueueRef = useRef<IslandEventPayload[]>([]);
   const playingEventRef = useRef(false);
   const timersRef = useRef<number[]>([]);
+  const pausedRef = useRef(false);
+  const phaseTimerRef = useRef<{
+    remainingMs: number;
+    startedAt: number;
+    onExpire: () => void;
+  } | null>(null);
+  const activePhaseTimeoutRef = useRef<number | null>(null);
 
   const clearEventTimers = useCallback(() => {
     for (const id of timersRef.current) {
       window.clearTimeout(id);
     }
     timersRef.current = [];
+    if (activePhaseTimeoutRef.current !== null) {
+      window.clearTimeout(activePhaseTimeoutRef.current);
+      activePhaseTimeoutRef.current = null;
+    }
+    phaseTimerRef.current = null;
+    pausedRef.current = false;
   }, []);
 
   useEffect(() => {
@@ -38,6 +57,24 @@ export function useIslandEventQueue(expandedRef: MutableRefObject<boolean>) {
       clearEventTimers();
     };
   }, [clearEventTimers]);
+
+  const schedulePhase = useCallback((delayMs: number, onExpire: () => void) => {
+    if (activePhaseTimeoutRef.current !== null) {
+      window.clearTimeout(activePhaseTimeoutRef.current);
+      activePhaseTimeoutRef.current = null;
+    }
+    phaseTimerRef.current = {
+      remainingMs: delayMs,
+      startedAt: Date.now(),
+      onExpire,
+    };
+    if (pausedRef.current) return;
+    activePhaseTimeoutRef.current = window.setTimeout(() => {
+      activePhaseTimeoutRef.current = null;
+      phaseTimerRef.current = null;
+      onExpire();
+    }, delayMs);
+  }, []);
 
   const resetActiveEvent = useCallback(() => {
     clearEventTimers();
@@ -55,28 +92,26 @@ export function useIslandEventQueue(expandedRef: MutableRefObject<boolean>) {
 
     if (expandedRef.current) {
       setActiveEvent(next);
-      const tBannerDone = window.setTimeout(() => {
+      onEventStartRef.current?.(next);
+      schedulePhase(5000, () => {
         setActiveEvent(null);
         playingEventRef.current = false;
         playNextQueuedEvent();
-      }, 5000);
-      timersRef.current.push(tBannerDone);
+      });
       return;
     }
 
     setEventIconSwapped(false);
     setEventBeat(1);
     setActiveEvent(next);
+    onEventStartRef.current?.(next);
 
     const tSpin = window.setTimeout(() => {
       setEventIconSwapped(true);
     }, 35);
+    timersRef.current.push(tSpin);
 
-    const tBeat2 = window.setTimeout(() => {
-      setEventBeat(2);
-    }, 2400);
-
-    const tDone = window.setTimeout(() => {
+    const finishCapsuleEvent = () => {
       setCapsuleSpinState({
         swapped: true,
         kind: next.kind,
@@ -91,10 +126,42 @@ export function useIslandEventQueue(expandedRef: MutableRefObject<boolean>) {
         playNextQueuedEvent();
       }, 40);
       timersRef.current.push(tReverse);
-    }, 5300);
+    };
 
-    timersRef.current.push(tSpin, tBeat2, tDone);
-  }, [clearEventTimers, expandedRef]);
+    schedulePhase(2400, () => {
+      setEventBeat(2);
+      schedulePhase(2900, finishCapsuleEvent);
+    });
+  }, [clearEventTimers, expandedRef, schedulePhase]);
+
+  const pauseEventTimer = useCallback(() => {
+    if (!playingEventRef.current || pausedRef.current) return;
+    pausedRef.current = true;
+    if (activePhaseTimeoutRef.current !== null) {
+      window.clearTimeout(activePhaseTimeoutRef.current);
+      activePhaseTimeoutRef.current = null;
+    }
+    if (phaseTimerRef.current) {
+      const elapsed = Date.now() - phaseTimerRef.current.startedAt;
+      phaseTimerRef.current.remainingMs = Math.max(
+        400,
+        phaseTimerRef.current.remainingMs - elapsed
+      );
+    }
+  }, []);
+
+  const resumeEventTimer = useCallback(() => {
+    if (!pausedRef.current) return;
+    pausedRef.current = false;
+    if (!playingEventRef.current || !phaseTimerRef.current) return;
+    const { remainingMs, onExpire } = phaseTimerRef.current;
+    phaseTimerRef.current.startedAt = Date.now();
+    activePhaseTimeoutRef.current = window.setTimeout(() => {
+      activePhaseTimeoutRef.current = null;
+      phaseTimerRef.current = null;
+      onExpire();
+    }, remainingMs);
+  }, []);
 
   const enqueueEvent = useCallback(
     (payload: IslandEventPayload) => {
@@ -111,5 +178,7 @@ export function useIslandEventQueue(expandedRef: MutableRefObject<boolean>) {
     capsuleSpinState,
     enqueueEvent,
     resetActiveEvent,
+    pauseEventTimer,
+    resumeEventTimer,
   };
 }

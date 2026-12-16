@@ -206,12 +206,7 @@ export function InGameView({ game }: InGameViewProps) {
                     e.stopPropagation();
                     setFilterMode((prev) => (prev === 'area' ? 'all' : 'area'));
                   }}
-                  className="px-2 py-0.5 rounded-md text-[10px] font-medium cursor-pointer transition-colors"
-                  style={{
-                    background:
-                      filterMode === 'area' ? 'var(--amber-soft)' : 'var(--row)',
-                    color: filterMode === 'area' ? 'var(--amber)' : 'var(--ink-2)',
-                  }}
+                  className={`rh-chip ${filterMode === 'area' ? 'is-amber' : ''}`}
                 >
                   Na área ({areaCount})
                 </button>
@@ -223,12 +218,7 @@ export function InGameView({ game }: InGameViewProps) {
                   e.stopPropagation();
                   setFilterMode((prev) => (prev === 'missable' ? 'all' : 'missable'));
                 }}
-                className="px-2 py-0.5 rounded-md text-[10px] font-medium cursor-pointer transition-colors"
-                style={{
-                  background:
-                    filterMode === 'missable' ? 'var(--amber-soft)' : 'var(--row)',
-                  color: filterMode === 'missable' ? 'var(--amber)' : 'var(--ink-2)',
-                }}
+                className={`rh-chip ${filterMode === 'missable' ? 'is-amber' : ''}`}
               >
                 Perdíveis ({game.missablesRemaining})
               </button>
@@ -275,7 +265,7 @@ export function InGameView({ game }: InGameViewProps) {
                   {ach.badgeUrl && (
                     <div
                       aria-hidden="true"
-                      className="absolute inset-0 bg-cover bg-center blur-xl opacity-0 group-open/row:opacity-22 group-hover/row:opacity-30 transition-opacity duration-200 pointer-events-none"
+                      className="absolute inset-0 bg-cover bg-center blur-xl opacity-0 group-hover/row:opacity-25 group-open/row:opacity-15 transition-opacity duration-200 pointer-events-none"
                       style={{ backgroundImage: `url("${ach.badgeUrl}")` }}
                     />
                   )}

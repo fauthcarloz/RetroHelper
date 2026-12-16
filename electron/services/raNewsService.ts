@@ -71,6 +71,13 @@ export function formatRelativeRaDate(ts: string | undefined): string {
   return `há ${days}d`;
 }
 
+export function formatLastPlayedLabel(ts: string | undefined, longDays = false): string {
+  const days = daysSinceRaTimestamp(ts);
+  if (days === 0) return 'Jogado hoje';
+  if (days === 1) return 'Jogado ontem';
+  return longDays ? `Última sessão há ${days} dias` : `há ${days}d`;
+}
+
 function decodeXmlEntities(text: string): string {
   return text
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
@@ -342,7 +349,7 @@ export class RaNewsService {
         developer: claim.user,
         dateLabel: formatRelativeRaDate(dateRaw),
         sortTs: parseRaTimestamp(dateRaw),
-        statusLabel: 'Revisão publicada — confira novas conquistas',
+        statusLabel: 'Revisão publicada',
         isRevision: true,
         summary: `Revisão publicada por ${claim.user}.`,
         unread: !this.db.isNewsRead(newsId),
@@ -369,7 +376,7 @@ export class RaNewsService {
         developer: claim.user,
         dateLabel: formatRelativeRaDate(claim.created),
         sortTs: parseRaTimestamp(claim.created),
-        statusLabel: 'Revisão em andamento num jogo que você já jogou',
+        statusLabel: 'Revisão em andamento',
         isRevision: true,
         summary: `Revisão em andamento por ${claim.user}.`,
         unread: !this.db.isNewsRead(newsId),

@@ -123,7 +123,8 @@ export function FavoritesTab({
       .sort((a, b) => {
         const aPinned = pinnedSet.has(a.gameId) ? 1 : 0;
         const bPinned = pinnedSet.has(b.gameId) ? 1 : 0;
-        return bPinned - aPinned;
+        if (aPinned !== bPinned) return bPinned - aPinned;
+        return a.title.localeCompare(b.title, 'pt-BR', { sensitivity: 'base' });
       });
   }, [favorites, favConsole, favSearch, pinnedSet]);
 

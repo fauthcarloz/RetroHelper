@@ -8,6 +8,40 @@ export const FALLBACK_BADGE_SVG = `data:image/svg+xml;utf8,${encodeURIComponent(
   </svg>`
 )}`;
 
+export function BadgeImage({
+  src,
+  alt = '',
+  size,
+  className = '',
+}: {
+  src?: string | null;
+  alt?: string;
+  size: number;
+  className?: string;
+}) {
+  const [imgSrc, setImgSrc] = useState(src || FALLBACK_BADGE_SVG);
+
+  useEffect(() => {
+    setImgSrc(src || FALLBACK_BADGE_SVG);
+  }, [src]);
+
+  return (
+    <img
+      src={imgSrc}
+      alt={alt}
+      width={size}
+      height={size}
+      draggable={false}
+      onError={() => {
+        if (imgSrc !== FALLBACK_BADGE_SVG) {
+          setImgSrc(FALLBACK_BADGE_SVG);
+        }
+      }}
+      className={className}
+    />
+  );
+}
+
 interface GameIconProps {
   src?: string | null;
   alt?: string;
