@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { RetroHelperSnapshot, SoundState } from '../shared/types';
-import { playEventSound } from '../services/soundPlayer';
+import { playEventSound, preloadSoundDataUrls } from '../services/soundPlayer';
 import { getTrophyTierInfo } from '../shared/trophy';
 import { getConsoleTheme } from '../shared/consoleTheme';
 import { RhWordmark } from './RhLogo';
@@ -63,7 +63,10 @@ export function DynamicIsland({ snapshot, onRefreshSnapshot }: DynamicIslandProp
   useEffect(() => {
     let active = true;
     void window.retroHelper?.getSoundState?.().then((state) => {
-      if (active && state) setSoundState(state);
+      if (active && state) {
+        setSoundState(state);
+        preloadSoundDataUrls(state.dataUrls);
+      }
     });
     return () => {
       active = false;

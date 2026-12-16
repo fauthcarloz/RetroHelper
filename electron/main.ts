@@ -34,6 +34,9 @@ import type {
 const isSmokeTest = process.argv.includes('--smoke-test');
 const devServerUrl = process.env.VITE_DEV_SERVER_URL;
 
+// Allow achievement/missable audio notifications to play even before any user click in the overlay
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+
 // Overlay geometry constants
 const WIN_WIDTH = 392;
 const WIN_HEIGHT = 480;
@@ -377,8 +380,8 @@ function createOverlayWindow(
 function setupContentSecurityPolicy(): void {
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
     const csp = devServerUrl
-      ? "default-src 'self' 'unsafe-inline' http://localhost:5173 ws://localhost:5173; img-src 'self' data: https://media.retroachievements.org https://static.retroachievements.org https://retroachievements.org;"
-      : "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data: https://media.retroachievements.org https://static.retroachievements.org https://retroachievements.org; connect-src 'self' https://pt.wikipedia.org https://en.wikipedia.org;";
+      ? "default-src 'self' 'unsafe-inline' http://localhost:5173 ws://localhost:5173; img-src 'self' data: https://media.retroachievements.org https://static.retroachievements.org https://retroachievements.org; media-src 'self' data:;"
+      : "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data: https://media.retroachievements.org https://static.retroachievements.org https://retroachievements.org; media-src 'self' data:; connect-src 'self' https://pt.wikipedia.org https://en.wikipedia.org;";
 
     callback({
       responseHeaders: {

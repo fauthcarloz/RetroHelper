@@ -373,33 +373,6 @@ export function AccountSetupForm({
                           ▶
                         </button>
                       )}
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          if (!window.retroHelper?.pickSoundFile) return;
-                          const next = await window.retroHelper.pickSoundFile(slot);
-                          onSoundStateChange(next);
-                        }}
-                        className="px-1.5 py-0.5 rounded text-[10px] font-medium cursor-pointer transition-colors"
-                        style={{ background: 'var(--row-hover)', color: 'var(--ink)' }}
-                      >
-                        {fileName ? 'Trocar' : 'Escolher'}
-                      </button>
-                      {fileName && (
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            if (!window.retroHelper?.clearSoundFile) return;
-                            const next = await window.retroHelper.clearSoundFile(slot);
-                            onSoundStateChange(next);
-                          }}
-                          aria-label={`Remover ${label}`}
-                          title="Remover áudio"
-                          className="rh-btn-icon text-[11px]"
-                        >
-                          ×
-                        </button>
-                      )}
                     </div>
                   </div>
                 );
