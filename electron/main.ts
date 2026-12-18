@@ -321,6 +321,7 @@ function createOverlayWindow(
     maximizable: false,
     fullscreenable: false,
     skipTaskbar: true,
+    type: process.platform === 'win32' ? 'toolbar' : undefined,
     alwaysOnTop: true,
     hasShadow: false,
     backgroundColor: '#00000000',
@@ -336,6 +337,10 @@ function createOverlayWindow(
 
   win.setAlwaysOnTop(true, 'screen-saver');
   win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  win.setSkipTaskbar(true);
+  win.on('show', () => {
+    win.setSkipTaskbar(true);
+  });
 
   // Transparent empty pixels pass clicks directly through to Windows / Emulators underneath
   if (!isSmokeTest) {
