@@ -35,7 +35,18 @@ test('matchKnownEmulator identifies known emulators and returns null for unrelat
     processName: 'pcsx2-qt.exe',
     displayName: 'PCSX2',
   });
-  assert.equal(matchKnownEmulator(['explorer.exe', 'chrome.exe', 'code.exe']), null);
+  assert.deepEqual(matchKnownEmulator(['PPSSPPWindows64.exe']), {
+    processName: 'PPSSPPWindows64.exe',
+    displayName: 'PPSSPP',
+  });
+  assert.deepEqual(matchKnownEmulator(['ares.exe']), {
+    processName: 'ares.exe',
+    displayName: 'Ares',
+  });
+  assert.equal(
+    matchKnownEmulator(['XKWHardwareServices.exe', 'explorer.exe', 'chrome.exe', 'code.exe']),
+    null
+  );
 });
 
 test('extractEmulatorGameTitle parses emulator window titles and ignores idle emulator headers', () => {

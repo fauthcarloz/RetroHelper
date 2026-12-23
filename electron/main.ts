@@ -38,12 +38,12 @@ const devServerUrl = process.env.VITE_DEV_SERVER_URL;
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
 // Overlay geometry constants
-const WIN_WIDTH = 408;
+const WIN_WIDTH = 392;
 const WIN_HEIGHT = 480;
 const SIDE_PAD = 4; // 4px horizontal margin from monitor edges
 const EDGE_GAP = 0; // Window touches screen edge so top/bottom pixel hover always triggers
 const IDLE_PILL_W = 42;
-const PLAYING_PILL_W = 400;
+const PLAYING_PILL_W = 320;
 const EXPANDED_W = 384;
 
 let overlayWindow: BrowserWindow | null = null;

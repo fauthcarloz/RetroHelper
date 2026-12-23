@@ -181,12 +181,20 @@ export function parseTasklistCsv(stdout: string): string[] {
   return names;
 }
 
+function matchesEmulatorProcess(processName: string, ruleMatch: string): boolean {
+  const base = processName.toLowerCase().replace(/\.exe$/i, '');
+  if (base === ruleMatch) return true;
+  if (!base.startsWith(ruleMatch)) return false;
+  if (ruleMatch.length >= 6) return true;
+  const nextChar = base.charAt(ruleMatch.length);
+  return /[-_.\s0-9]/.test(nextChar);
+}
+
 export function matchKnownEmulator(
   processes: readonly string[]
 ): { processName: string; displayName: string } | null {
   for (const proc of processes) {
-    const lower = proc.toLowerCase();
-    const rule = KNOWN_EMULATORS.find((r) => lower.includes(r.match));
+    const rule = KNOWN_EMULATORS.find((r) => matchesEmulatorProcess(proc, r.match));
     if (rule) {
       return { processName: proc, displayName: rule.displayName };
     }

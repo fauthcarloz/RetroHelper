@@ -93,10 +93,10 @@ body,
   position: absolute;
   will-change: inline-size, block-size, left, border-radius;
 
-  /* Base In-Game Capsule: 400px x 34px */
-  inline-size: 400px;
-  block-size: 34px;
-  border-radius: 17px;
+  /* Base In-Game Capsule: 320px x 42px (25% taller vertically) */
+  inline-size: 320px;
+  block-size: 42px;
+  border-radius: 21px;
 
   /* Symmetric fluid iOS Dynamic Island curve for both expand and collapse */
   transition:
@@ -124,15 +124,13 @@ body,
 }
 
 .dynamic-island.is-expanded.dock-top {
-  top: 0;
-  border-top: none;
-  border-radius: 0 0 20px 20px;
+  top: 4px;
+  border-radius: 18px;
 }
 
 .dynamic-island.is-expanded.dock-bottom {
-  bottom: 0;
-  border-bottom: none;
-  border-radius: 20px 20px 0 0;
+  bottom: 4px;
+  border-radius: 18px;
 }
 
 /* Instant 1:1 horizontal tracking during active pointer drag */
@@ -274,9 +272,9 @@ body,
   }
 }
 
-/* VERTICAL-ONLY EVENT EXPANSION (Width locked at 400px; Height 34px -> 62px < 2x) */
+/* VERTICAL-ONLY EVENT EXPANSION (Width locked at 320px; Height 42px -> 62px) */
 .dynamic-island.is-vertical-event {
-  inline-size: 400px;
+  inline-size: 320px;
   block-size: 62px;
   border-radius: 16px;
 }
