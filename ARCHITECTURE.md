@@ -4,7 +4,7 @@
 
 O RetroHelper opera em dois processos Electron comunicando-se exclusivamente por IPC tipado (`window.retroHelper`):
 
-1. **Processo Principal (`electron/`)**: gerencia janela overlay transparente, bandeja do sistema contextual (produção vs. dev), atalho global `Alt+R`, eventos de energia (`powerMonitor`), banco SQLite multi-conta (`node:sqlite` em WAL), criptografia obrigatória DPAPI de credenciais, monitoramento de emuladores no Windows e sincronização com a Web API / RSS do RetroAchievements e Wikipedia.
+1. **Processo Principal (`electron/`)**: gerencia janela overlay transparente, bandeja do sistema contextual (produção vs. dev), atalho global `Alt+X`, eventos de energia (`powerMonitor`), banco SQLite multi-conta (`node:sqlite` em WAL), criptografia obrigatória DPAPI de credenciais, monitoramento de emuladores no Windows e sincronização com a Web API / RSS do RetroAchievements e Wikipedia.
 2. **Renderer (`src/`)**: interface React 19 + Tailwind CSS v4 (`contextIsolation: true`, `sandbox: true`, `nodeIntegration: false`) orientada a snapshot imutável (`RetroHelperSnapshot`) e fila FIFO de eventos (`IslandEventPayload`).
 
 ---

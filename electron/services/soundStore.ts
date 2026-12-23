@@ -38,7 +38,7 @@ export class SoundStore {
 
   constructor(private readonly db: LocalDatabase) {
     this.soundsDir = path.join(app.getPath('userData'), 'sounds');
-    this.seedFromDownloadsIfUnset();
+    this.seedBundledDefaultsIfUnset();
   }
 
   private readConfig(): StoredSoundConfig {
@@ -76,37 +76,42 @@ export class SoundStore {
     this.db.setSetting(SETTING_SOUND_CONFIG, JSON.stringify(config));
   }
 
-  private seedFromDownloadsIfUnset(): void {
+  private resolveBundledSoundsDir(): string | null {
+    const candidates = [
+      path.join(app.getAppPath(), 'build', 'sounds'),
+      path.join(process.resourcesPath ?? '', 'build', 'sounds'),
+    ];
+    for (const dir of candidates) {
+      if (dir && fs.existsSync(dir)) {
+        return dir;
+      }
+    }
+    return null;
+  }
+
+  private seedBundledDefaultsIfUnset(): void {
+    const bundledDir = this.resolveBundledSoundsDir();
+    if (!bundledDir) return;
+
     const config = this.readConfig();
     const seededSlots = config.seededSlots ?? {};
-
-    let downloadsDir = '';
-    try {
-      downloadsDir = app.getPath('downloads');
-    } catch {
-      return;
-    }
-
-    const candidates: Array<{ slot: SoundSlot; fileName: string }> = [
-      { slot: 'unlockCommon', fileName: 'universfield-level-up-191997.mp3' },
-      {
-        slot: 'unlockDiamond',
-        fileName: 'xbox-one-rare-achievement-sound-popup-notification.mp3',
-      },
-      { slot: 'missable', fileName: 'alerta-de-resenha_9fxzZrz.mp3' },
-    ];
+    const slots: SoundSlot[] = ['unlockCommon', 'unlockDiamond', 'missable'];
+    const extensions = Object.keys(MIME_BY_EXT);
 
     let changed = false;
-    for (const item of candidates) {
-      if (config.slots[item.slot] || seededSlots[item.slot]) continue;
-      const fullPath = path.join(downloadsDir, item.fileName);
-      if (fs.existsSync(fullPath)) {
-        try {
-          this.saveFileIntoConfig(config, item.slot, fullPath);
-          seededSlots[item.slot] = true;
-          changed = true;
-        } catch {
-          // Ignore seed failure for optional downloads
+    for (const slot of slots) {
+      if (config.slots[slot] || seededSlots[slot]) continue;
+      for (const ext of extensions) {
+        const fullPath = path.join(bundledDir, `${slot}${ext}`);
+        if (fs.existsSync(fullPath)) {
+          try {
+            this.saveFileIntoConfig(config, slot, fullPath);
+            seededSlots[slot] = true;
+            changed = true;
+          } catch {
+            // Ignore seed failure for optional bundled audio
+          }
+          break;
         }
       }
     }

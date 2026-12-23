@@ -38,12 +38,12 @@ const devServerUrl = process.env.VITE_DEV_SERVER_URL;
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
 // Overlay geometry constants
-const WIN_WIDTH = 392;
+const WIN_WIDTH = 408;
 const WIN_HEIGHT = 480;
 const SIDE_PAD = 4; // 4px horizontal margin from monitor edges
 const EDGE_GAP = 0; // Window touches screen edge so top/bottom pixel hover always triggers
 const IDLE_PILL_W = 42;
-const PLAYING_PILL_W = 320;
+const PLAYING_PILL_W = 400;
 const EXPANDED_W = 384;
 
 let overlayWindow: BrowserWindow | null = null;
@@ -386,7 +386,7 @@ function setupContentSecurityPolicy(): void {
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
     const csp = devServerUrl
       ? "default-src 'self' 'unsafe-inline' http://localhost:5173 ws://localhost:5173; img-src 'self' data: https://media.retroachievements.org https://static.retroachievements.org https://retroachievements.org; media-src 'self' data:;"
-      : "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data: https://media.retroachievements.org https://static.retroachievements.org https://retroachievements.org; media-src 'self' data:; connect-src 'self' https://pt.wikipedia.org https://en.wikipedia.org;";
+      : "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data: https://media.retroachievements.org https://static.retroachievements.org https://retroachievements.org; media-src 'self' data:; connect-src 'self';";
 
     callback({
       responseHeaders: {
@@ -425,7 +425,7 @@ function buildTrayContextMenu(): Menu {
   const { showDemoMenu, showExeGenerator } = getDevTrayCapabilities();
   const template: Electron.MenuItemConstructorOptions[] = [
     {
-      label: 'Abrir / Recolher Painel (Alt+R)',
+      label: 'Abrir / Recolher Painel (Alt+X)',
       click: () => triggerToggleOverlay(),
     },
   ];
@@ -866,11 +866,11 @@ if (canBootApp) {
         const snap = coordinator.getSnapshot();
         updateTrayStatus(snap.isPlaying, snap.activeGame?.title);
         try {
-          globalShortcut.register('Alt+R', () => {
+          globalShortcut.register('Alt+X', () => {
             triggerToggleOverlay();
           });
         } catch (err) {
-          console.warn('[RetroHelper] Não foi possível registrar o atalho Alt+R:', err);
+          console.warn('[RetroHelper] Não foi possível registrar o atalho Alt+X:', err);
         }
       }
 

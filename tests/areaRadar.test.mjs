@@ -143,6 +143,50 @@ test('RaActivityTracker emits one-time radar_unavailable notification after 2 ge
   assert.equal(events.length, 1);
 });
 
+test('RaActivityTracker emits one-time session missable warning when starting a game with area-rich RP that does not match a missable yet', () => {
+  const events = [];
+  const seen = new Set();
+  const mockDb = {
+    isGameSeeded: () => true,
+    markGameSeeded: () => {},
+    getSeenAchievements: () => seen,
+    markAchievementSeen: (_g, id) => seen.add(id),
+    createPlaySession: () => 1,
+    updatePlaySession: () => {},
+  };
+
+  const tracker = new RaActivityTracker(mockDb, (ev) => events.push(ev));
+  const gameProgress = {
+    id: 777,
+    title: 'Mystery Mansion',
+    consoleName: 'PS1',
+    imageIcon: '/Images/000777.png',
+    numAwardedToUserHardcore: 0,
+    achievements: {
+      10: {
+        id: 10,
+        title: 'Picture Secret',
+        description: 'Interact with every stage of the picture',
+        points: 5,
+        badgeName: '00010',
+        type: 'missable',
+        displayOrder: 1,
+        numAwardedHardcore: 15,
+      },
+    },
+  };
+  const meta = { emulatorName: 'RetroArch', isRemoteSession: false, sessionMinutes: 1 };
+
+  tracker.processGameProgress(gameProgress, 'Courtyard', true, meta);
+  assert.equal(events.length, 1);
+  assert.equal(events[0].kind, 'missable');
+  assert.match(events[0].title, /1 conquista perdível/);
+
+  // Subsequent ticks in another non-matching area do not repeat the session summary
+  tracker.processGameProgress(gameProgress, 'Garage', true, meta);
+  assert.equal(events.length, 1);
+});
+
 test('normalizes Roman numerals, chapters, floors, and boss contexts', () => {
   assert.ok(findAreaMatch('Chapter IV · Castle', makeTarget('Secret', 'Complete Chapter 4 without healing')));
   assert.ok(findAreaMatch('Tower 3F · HP 90', makeTarget('Floor Treasure', 'Open chest on 3rd Floor')));

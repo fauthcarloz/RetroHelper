@@ -11,8 +11,8 @@ Este documento consolida as decisões confirmadas para o **RetroHelper**, servin
 - **Preview *"Aguardando RA"* com timeout (`75s`):** Quando um emulador local exibe título de jogo na janela antes da confirmação da API, a cápsula `320×34px` aparece por no máximo `75s`; se a API não confirmar sessão (ex.: jogo offline sem suporte a RA), a ilha retorna silenciosamente ao modo discreto (`peek` / `RH`).
 - **Corte imediato ao fechar emulador local:** Fechar o emulador local encerra a sessão imediatamente, grava os minutos jogados e bloqueia ecos residuais da API (`status === 'InGame'` antigo ou `lastPlayed` anterior ao fechamento) para **não** reabrir uma falsa *"Sessão Remota"* nos 10 minutos seguintes.
 
-## 3. Visibilidade sobre jogos, Tela Cheia Exclusiva e atalho `Alt+R`
-- **Overlay e atalho:** A janela usa nível `'screen-saver'` para sobrepor emuladores em *Windowed / Borderless Fullscreen*, acompanhada do atalho global **`Alt+R`** (que expande/foca ou recolhe/devolve o foco ao jogo).
+## 3. Visibilidade sobre jogos, Tela Cheia Exclusiva e atalho `Alt+X`
+- **Overlay e atalho:** A janela usa nível `'screen-saver'` para sobrepor emuladores em *Windowed / Borderless Fullscreen*, acompanhada do atalho global **`Alt+X`** (que expande/foca ou recolhe/devolve o foco ao jogo).
 - **Aviso único em *Exclusive Fullscreen*:** Quando um jogo entra em D3D/Vulkan *Exclusive Fullscreen* (onde o Windows DWM oculta overlays desktop), o app dispara **1 notificação nativa do Windows** na entrada e **1 toast silencioso na Dynamic Island** ao sair da tela cheia exclusiva (sem duplicar notificações do Windows).
 
 ## 4. Toasts não interrompem leitura e sem pulso contínuo na cápsula

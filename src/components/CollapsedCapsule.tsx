@@ -166,7 +166,7 @@ export function CollapsedCapsule({
                           activeEvent.points === 1 ? 'perdível' : 'perdíveis'
                         }`
                       : activeEvent.kind === 'borderless_tip'
-                        ? 'Dica de exibição · Alt+R'
+                        ? 'Dica de exibição · Alt+X'
                         : `${activeTierInfo?.label} · ${activeEvent.points} pts`}
                 </span>
                 {activeEvent.kind === 'unlock' && game && game.totalAchievements > 0 && (
@@ -242,19 +242,24 @@ export function CollapsedCapsule({
           </span>
 
           {isPlaying && game ? (
-            <span
-              className="shrink-0 inline-flex items-center gap-1 mono text-[11px] font-medium pl-1"
-              style={{ color: 'var(--accent)' }}
-            >
-              {game.masteryPct >= 100 ? (
-                '100% masterizado'
-              ) : (
-                <>
-                  <TrophyIcon tier={getProgressTrophyTierInfo(game.masteryPct).tier} size={12} />
-                  <span>{game.masteryPct}%</span>
-                </>
-              )}
-            </span>
+            (() => {
+              const progressTier = getProgressTrophyTierInfo(game.masteryPct);
+              return (
+                <span
+                  className="shrink-0 inline-flex items-center gap-1 mono text-[11px] font-medium pl-1"
+                  style={{ color: progressTier.colorVar }}
+                >
+                  {game.masteryPct >= 100 ? (
+                    '100% masterizado'
+                  ) : (
+                    <>
+                      <TrophyIcon tier={progressTier.tier} size={12} />
+                      <span>{game.masteryPct}%</span>
+                    </>
+                  )}
+                </span>
+              );
+            })()
           ) : localPreview ? (
             <span
               className="shrink-0 mono text-[10px] font-medium pl-1"

@@ -15,10 +15,7 @@
     "start": "npm run build && electron .",
     "smoke": "npm run build && electron . --smoke-test",
     "pack:win": "npm run build && electron-builder --win --publish never",
-    "pack:installer": "npm run build && electron-builder --win nsis --publish never",
-    "update:exe": "node scripts/exe-generator/update-exe.mjs",
-    "update:exe:fast": "node scripts/exe-generator/update-exe.mjs --skip-portable",
-    "build:generator": "node scripts/exe-generator/compile-generator.mjs"
+    "pack:installer": "npm run build && electron-builder --win nsis --publish never"
   },
   "dependencies": {
     "@retroachievements/api": "^2.10.0",
@@ -53,6 +50,7 @@
     "files": [
       "dist/**/*",
       "dist-electron/**/*",
+      "build/sounds/**/*",
       "package.json"
     ],
     "win": {

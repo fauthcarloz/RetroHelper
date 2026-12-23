@@ -246,8 +246,17 @@ test('notifyLocalSessionClosed ends local session immediately and prevents stale
   assert.equal(db.createdSessions.length, 1);
   assert.equal(db.updatedSessions.at(-1)?.durationMinutes, 5);
 
-  // 5 seconds later, RA API still reports stale status="InGame" and same RP/timestamp -> MUST NOT reopen as Remote!
-  const postClosePoll = tracker.evaluateSession(summaryInGame, null, tClose + 5_000);
+  // 5 seconds later, RA API still reports stale status="InGame" and a 3s-skewed timestamp -> MUST NOT reopen as Remote!
+  const skewedIso = new Date(tClose + 3_000).toISOString();
+  const postClosePoll = tracker.evaluateSession(
+    {
+      ...summaryInGame,
+      recentlyPlayed: [{ gameId: 505, lastPlayed: skewedIso }],
+      lastActivity: { lastupdate: skewedIso },
+    },
+    null,
+    tClose + 5_000
+  );
   assert.deepEqual(postClosePoll, { isPlaying: false, isRemote: false, sessionMinutes: 0 });
 
   // 2 minutes later, user starts playing on a real remote device (new lastPlayed + new RP) -> activates Remote!

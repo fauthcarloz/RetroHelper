@@ -18,7 +18,7 @@ Companion desktop para **RetroAchievements** no Windows. Roda silenciosamente na
 
 ## Dynamic Island e Atalho Global
 
-- **Atalho global:** pressione **`Alt+R`** a qualquer momento (inclusive durante o jogo em *Windowed* ou *Borderless Fullscreen*) para expandir ou recolher o painel sem usar o mouse.
+- **Atalho global:** pressione **`Alt+X`** a qualquer momento (inclusive durante o jogo em *Windowed* ou *Borderless Fullscreen*) para expandir ou recolher o painel sem usar o mouse.
 - **Posicionamento livre:** arraste a cápsula ou o cabeçalho do painel horizontalmente, entre monitores ou para o topo/base da tela.
 - **Recolhimento rápido:** clicar fora do painel (`blur`) ou pressionar `Escape` recolhe a ilha imediatamente, lembrando a última aba visitada fora de jogo.
 - **Aviso inteligente de Tela Cheia Exclusiva:** se o emulador entrar em *Exclusive Fullscreen* (Direct3D/Vulkan), o Windows oculta janelas desktop externas; o app envia 1 notificação do Windows ao entrar e 1 dica visual na ilha ao sair orientando o uso de *Borderless Fullscreen*.

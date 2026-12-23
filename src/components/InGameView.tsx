@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ActiveGameState } from '../shared/types';
-import { getTrophyTierInfo } from '../shared/trophy';
+import { getProgressTrophyTierInfo, getTrophyTierInfo } from '../shared/trophy';
 import { GameIcon } from './GameIcon';
 import { MarqueeText } from './MarqueeText';
 import { TrophyIcon } from './TrophyIcon';
@@ -43,6 +43,7 @@ export function InGameView({ game }: InGameViewProps) {
   }, [filterMode, game.nextAchievements, search]);
 
   const masteryPctClamped = Math.min(100, Math.max(0, Number(game.masteryPct) || 0));
+  const progressTier = getProgressTrophyTierInfo(masteryPctClamped);
 
   return (
     <div className="p-3.5 space-y-3">
@@ -116,7 +117,7 @@ export function InGameView({ game }: InGameViewProps) {
         <div className="flex items-baseline justify-between gap-2 text-xs">
           <span
             className="font-semibold"
-            style={{ color: masteryPctClamped >= 100 ? 'var(--tier-gold)' : 'var(--accent)' }}
+            style={{ color: progressTier.colorVar }}
           >
             {masteryPctClamped >= 100
               ? '100% Mastered · Hardcore!'
@@ -140,11 +141,11 @@ export function InGameView({ game }: InGameViewProps) {
               background:
                 masteryPctClamped >= 100
                   ? 'linear-gradient(90deg, var(--tier-gold), #fff1a8, var(--tier-gold))'
-                  : 'var(--accent)',
+                  : progressTier.colorVar,
               boxShadow:
                 masteryPctClamped >= 100
                   ? '0 0 12px rgba(238, 195, 78, 0.55)'
-                  : '0 0 10px var(--accent-soft)',
+                  : `0 0 10px color-mix(in srgb, ${progressTier.colorVar} 35%, transparent)`,
             }}
           />
           {[25, 50, 75].map((mark) => (
@@ -286,16 +287,12 @@ export function InGameView({ game }: InGameViewProps) {
                     )}
                     {ach.isMissable ? (
                       <span
-                        className="mono text-[10px] px-1.5 py-0.5 rounded shrink-0"
+                        className="mono text-[10px] shrink-0 font-medium"
                         style={{
-                          background: 'var(--amber-soft)',
                           color: 'var(--amber)',
-                          border: isAreaAlert ? '1px solid var(--amber-line)' : 'none',
                         }}
                       >
-                        {isAreaAlert
-                          ? `Na área · ${ach.points}p`
-                          : `Perdível · ${ach.points}p`}
+                        • {isAreaAlert ? `Na área · ${ach.points}p` : `Perdível · ${ach.points}p`}
                       </span>
                     ) : (
                       <span
@@ -312,7 +309,7 @@ export function InGameView({ game }: InGameViewProps) {
                     style={{ color: 'var(--ink-2)' }}
                   >
                     {ach.description} ({tierInfo.shortLabel}
-                    {ach.rarityPct !== null ? ` · ${ach.rarityPct}% têm` : ''})
+                    {ach.isMissable && ach.rarityPct !== null ? ` · ${ach.rarityPct}% têm` : ''})
                   </div>
                 </details>
               );

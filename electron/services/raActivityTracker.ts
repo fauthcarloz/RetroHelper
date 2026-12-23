@@ -10,6 +10,7 @@ import type {
 import { DEMO_SOTN_COVER, parseRaTimestamp, RA_MEDIA_BASE } from './raNewsService';
 
 const SESSION_ACTIVITY_TIMEOUT_MS = 10 * 60 * 1000;
+const POST_CLOSE_CLOCK_SKEW_MS = 15_000;
 const MIN_PERSISTED_SESSION_MINUTES = 2;
 
 const AREA_STOP_WORDS = new Set([
@@ -339,6 +340,7 @@ export class RaActivityTracker {
   private alertedAreaKeys = new Set<string>();
   private areaAbsenceTicks = new Map<string, number>();
   private notifiedNoAreaGames = new Set<number>();
+  private notifiedSessionMissableGames = new Set<number>();
   private noAreaTicksByGame = new Map<number, number>();
   private normalizedTargetCache = new Map<number, { count: number; targets: Map<number, string> }>();
   private lastProcessedRef: {
@@ -374,6 +376,7 @@ export class RaActivityTracker {
     this.alertedAreaKeys.clear();
     this.areaAbsenceTicks.clear();
     this.notifiedNoAreaGames.clear();
+    this.notifiedSessionMissableGames.clear();
     this.noAreaTicksByGame.clear();
     this.normalizedTargetCache.clear();
     this.lastProcessedRef = null;
@@ -392,6 +395,7 @@ export class RaActivityTracker {
   public clearAreaAlerts(): void {
     this.alertedAreaKeys.clear();
     this.areaAbsenceTicks.clear();
+    this.notifiedSessionMissableGames.clear();
     this.noAreaTicksByGame.clear();
   }
 
@@ -457,7 +461,7 @@ export class RaActivityTracker {
     } else if (this.localCloseCutoffTs > 0) {
       const hasPostCloseNewActivity =
         currentGameId > 0 &&
-        ((latestApiTs > 0 && latestApiTs > this.localCloseCutoffTs) ||
+        ((latestApiTs > 0 && latestApiTs > this.localCloseCutoffTs + POST_CLOSE_CLOCK_SKEW_MS) ||
           (this.localCloseGameId !== null && currentGameId !== this.localCloseGameId) ||
           (currentRp.length > 0 &&
             this.localCloseRpSnapshot !== null &&
@@ -510,7 +514,7 @@ export class RaActivityTracker {
         this.lastActiveSignalAt = isStatusInGame || localEmulator ? now : initialTs;
       }
 
-      const hasLivePulse = Boolean(localEmulator) || isStatusInGame || changedWhileRunning;
+      const hasLivePulse = isStatusInGame || changedWhileRunning;
       if (hasLivePulse) {
         this.lastActiveSignalAt = now;
         this.sessionActiveUntil = now + SESSION_ACTIVITY_TIMEOUT_MS;
@@ -792,6 +796,7 @@ export class RaActivityTracker {
     const currentAreaKeys = new Set<string>();
 
     if (isPlayingNow && areaMissablesCount > 0) {
+      this.notifiedSessionMissableGames.add(gameId);
       const areaMissables = unearnedSorted.filter((a) => a.isMissable && a.matchesArea);
 
       for (const targetMissable of areaMissables) {
@@ -833,6 +838,23 @@ export class RaActivityTracker {
         hasAreaContextInRichPresence(richPresenceMsg, gameProgress.title)
       ) {
         this.noAreaTicksByGame.set(gameId, 0);
+        if (areaMissablesCount === 0 && !this.notifiedSessionMissableGames.has(gameId)) {
+          this.notifiedSessionMissableGames.add(gameId);
+          this.onEventEmit({
+            id: `missable-session-${gameId}-${Date.now()}`,
+            kind: 'missable',
+            title:
+              missablesRemaining === 1
+                ? '1 conquista perdível neste jogo'
+                : `${missablesRemaining} conquistas perdíveis neste jogo`,
+            description: 'Fique atento: o radar avisará se detectar a área correspondente.',
+            points: missablesRemaining,
+            tier: 'gold',
+            badgeUrl: gameProgress.imageIcon
+              ? `${RA_MEDIA_BASE}${gameProgress.imageIcon}`
+              : DEMO_SOTN_COVER,
+          });
+        }
       } else if (!this.notifiedNoAreaGames.has(gameId)) {
         const noAreaTicks = (this.noAreaTicksByGame.get(gameId) ?? 0) + 1;
         this.noAreaTicksByGame.set(gameId, noAreaTicks);
