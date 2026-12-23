@@ -567,12 +567,8 @@ export function ProfileTab({
                       </p>
                     </div>
                     <span
-                      className="relative mono text-[10px] shrink-0 font-medium px-1.5 py-0.5 rounded-md border"
-                      style={{
-                        color: 'var(--ink-2)',
-                        background: 'rgba(255, 255, 255, 0.06)',
-                        borderColor: 'rgba(255, 255, 255, 0.08)',
-                      }}
+                      className="relative mono text-[11px] shrink-0 font-semibold"
+                      style={{ color: `var(--tier-${ach.tier})` }}
                     >
                       +{ach.points}p
                     </span>

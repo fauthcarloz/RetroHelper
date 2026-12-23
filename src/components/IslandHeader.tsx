@@ -91,9 +91,9 @@ export function IslandHeader({
                 : localPreview
                   ? `${localPreview.displayName} · Aguardando RA`
                   : hasApiError
-                    ? 'Offline · erro API'
+                    ? 'Erro na API'
                     : connected
-                      ? 'Offline'
+                      ? 'Em espera'
                       : 'Desconectado'}
             </span>
           </span>

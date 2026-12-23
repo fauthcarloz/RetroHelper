@@ -163,11 +163,11 @@ export function ConsoleSelectDropdown({
         onClick={() => setMenuOpen((prev) => !prev)}
         className={`${
           embedded
-            ? 'h-full px-2.5 text-[11px] rounded-r-lg border-l'
+            ? 'h-full px-1.5 text-[11px] rounded-md'
             : compact
               ? 'h-6 px-2 text-[10px] rounded-lg'
               : 'h-7 px-2.5 text-[11px] rounded-lg border'
-        } flex items-center gap-1.5 cursor-pointer transition-colors hover:bg-white/[0.08]`}
+        } flex items-center gap-1.5 cursor-pointer transition-colors hover:bg-white/[0.06]`}
         style={{
           background:
             selectedConsole !== 'ALL'
@@ -320,13 +320,12 @@ export function FilterBar({
 }: FilterBarProps) {
   return (
     <div
-      className={`${className} flex items-center h-7 rounded-lg border transition-colors focus-within:bg-white/[0.06]`}
+      className={`${className} flex items-center h-7 border-b transition-colors focus-within:border-white/30`}
       style={{
-        background: 'rgba(255, 255, 255, 0.04)',
         borderColor: 'var(--line)',
       }}
     >
-      <div className="flex-1 min-w-0 flex items-center gap-1.5 px-2.5 h-full">
+      <div className="flex-1 min-w-0 flex items-center gap-1.5 px-1 h-full">
         <svg
           width={11}
           height={11}
